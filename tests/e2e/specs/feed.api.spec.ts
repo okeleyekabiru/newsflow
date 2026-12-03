@@ -6,7 +6,7 @@
  */
 import { test, expect, APIRequestContext } from '@playwright/test';
 
-const API = 'http://localhost:5000';
+const API = process.env.E2E_API_URL ?? 'http://127.0.0.1:5000';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 

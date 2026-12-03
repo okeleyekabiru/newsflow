@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using NewsFlow.Core.Common;
 using NewsFlow.Core.Entities;
 using NewsFlow.Core.Enums;
@@ -5,6 +6,8 @@ using NewsFlow.Core.Interfaces;
 
 namespace NewsFlow.Infrastructure.Pipeline;
 
+/// <param name="SourceUrl">The feed/source URL the story came from.</param>
+/// <param name="ArticleUrl">The story's own page (RSS item link). Stored on the article and used for de-duplication.</param>
 public record IngestContext(
     string RawTitle,
     string RawContent,
@@ -12,8 +15,12 @@ public record IngestContext(
     string SourceUrl,
     Guid UserId,
     string? ThumbnailUrl = null,
-    string? VideoUrl = null)
+    string? VideoUrl = null,
+    string? ArticleUrl = null)
 {
+    /// <summary>The link saved on the article: the story page when known, otherwise the source URL.</summary>
+    public string LinkUrl => string.IsNullOrWhiteSpace(ArticleUrl) ? SourceUrl : ArticleUrl!;
+
     public Article? Article { get; set; }
     public bool ShouldStop { get; set; }
     public string? StopReason { get; set; }
@@ -49,7 +56,14 @@ public class DuplicateCheckHandler : IngestHandler
 
     protected override async Task ProcessAsync(IngestContext context, CancellationToken ct)
     {
-        if (await _uow.Articles.ExistsByTitleAsync(context.RawTitle, context.UserId, ct))
+        // The AI step rewrites headlines before saving, so a title match alone misses repeats
+        // of the same story. The article URL is stable across fetches.
+        var duplicate =
+            (!string.IsNullOrWhiteSpace(context.ArticleUrl) &&
+             await _uow.Articles.ExistsBySourceUrlAsync(context.ArticleUrl!, context.UserId, ct)) ||
+            await _uow.Articles.ExistsByTitleAsync(context.RawTitle, context.UserId, ct);
+
+        if (duplicate)
         {
             context.ShouldStop = true;
             context.StopReason = "Duplicate article detected.";
@@ -79,54 +93,49 @@ public class SourceValidationHandler : IngestHandler
 
 public class CategoryHandler : IngestHandler
 {
-    private static readonly Dictionary<string[], ArticleCategory> KeywordMap = new()
+    private static readonly (string[] Keywords, ArticleCategory Category)[] KeywordMap =
+    [
+        (["war", "military", "troops", "combat", "ceasefire", "airstrike"], ArticleCategory.ConflictAndWar),
+        (["terrorist", "extremist", "attack", "bomb", "bombing", "jihad"], ArticleCategory.Terrorism),
+        (["election", "parliament", "senate", "president", "government", "policy"], ArticleCategory.Politics),
+        (["stock", "nasdaq", "market", "economy", "inflation", "gdp", "trade"], ArticleCategory.Finance),
+        (["ai", "tech", "technology", "software", "apple", "google", "microsoft", "startup"], ArticleCategory.Technology),
+        (["goal", "match", "tournament", "league", "championship", "player"], ArticleCategory.Sports),
+        (["health", "vaccine", "hospital", "disease", "cancer", "mental health"], ArticleCategory.Health),
+        (["movie", "music", "celebrity", "oscar", "grammy", "film", "actor"], ArticleCategory.Entertainment),
+    ];
+
+    // Whole-word matches (with an optional plural "s"). Plain substring matching put
+    // "said"/"again" under Technology ("ai") and "award"/"toward" under Conflict ("war").
+    private static readonly (Regex Pattern, ArticleCategory Category)[] Patterns =
+        KeywordMap.Select(m => (
+            new Regex(@"\b(?:" + string.Join("|", m.Keywords.Select(Regex.Escape)) + @")s?\b",
+                      RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
+            m.Category)).ToArray();
+
+    /// <summary>Picks the first category whose keywords appear as whole words; General otherwise.</summary>
+    public static ArticleCategory Categorize(string title, string content)
     {
-        { ["war", "military", "troops", "combat", "ceasefire", "airstrike"], ArticleCategory.ConflictAndWar },
-        { ["terrorist", "extremist", "attack", "bomb", "jihad"], ArticleCategory.Terrorism },
-        { ["election", "parliament", "senate", "president", "government", "policy"], ArticleCategory.Politics },
-        { ["stock", "nasdaq", "market", "economy", "inflation", "gdp", "trade"], ArticleCategory.Finance },
-        { ["ai", "tech", "software", "apple", "google", "microsoft", "startup"], ArticleCategory.Technology },
-        { ["goal", "match", "tournament", "league", "championship", "player"], ArticleCategory.Sports },
-        { ["health", "vaccine", "hospital", "disease", "cancer", "mental health"], ArticleCategory.Health },
-        { ["movie", "music", "celebrity", "oscar", "grammy", "film", "actor"], ArticleCategory.Entertainment },
-    };
+        var text = $"{title} {content}";
+        foreach (var (pattern, category) in Patterns)
+            if (pattern.IsMatch(text)) return category;
+        return ArticleCategory.General;
+    }
 
     protected override Task ProcessAsync(IngestContext context, CancellationToken ct)
     {
-        var text = $"{context.RawTitle} {context.RawContent}".ToLowerInvariant();
-
-        foreach (var (keywords, category) in KeywordMap)
-        {
-            if (keywords.Any(k => text.Contains(k)))
-            {
-                var articleResult = Article.Create(
-                    context.UserId,
-                    context.RawTitle,
-                    context.RawContent,
-                    category,
-                    ArticleTemplate.BreakingNews);
-
-                if (articleResult.IsSuccess)
-                {
-                    context.Article = articleResult.Value;
-                    context.Article.SetSource(context.SourceName, context.SourceUrl);
-                    context.Article.SetMedia(context.ThumbnailUrl, context.VideoUrl);
-                }
-                return Task.CompletedTask;
-            }
-        }
-
-        var defaultResult = Article.Create(
+        var articleResult = Article.Create(
             context.UserId,
             context.RawTitle,
             context.RawContent,
-            ArticleCategory.General,
+            Categorize(context.RawTitle, context.RawContent),
             ArticleTemplate.BreakingNews);
 
-        if (defaultResult.IsSuccess)
+        if (articleResult.IsSuccess)
         {
-            context.Article = defaultResult.Value;
-            context.Article.SetSource(context.SourceName, context.SourceUrl);
+            context.Article = articleResult.Value;
+            context.Article.SetSource(context.SourceName, context.LinkUrl);
+            context.Article.SetMedia(context.ThumbnailUrl, context.VideoUrl);
         }
 
         return Task.CompletedTask;

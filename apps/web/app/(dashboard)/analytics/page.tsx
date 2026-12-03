@@ -47,18 +47,18 @@ export default function AnalyticsPage() {
       <Topbar title="Analytics">
         <button
           onClick={() => setRange((r) => (r === 30 ? 7 : r === 7 ? 90 : 30))}
-          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[10px]">
+          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[11px]">
           <i className="ti ti-calendar" /> Last {range} days
         </button>
         <button
           onClick={() => alert('CSV export coming soon.')}
-          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[10px]">
+          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[11px]">
           <i className="ti ti-download" /> Export
         </button>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
-        <div className="grid grid-cols-4 gap-[10px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-[10px] shrink-0">
           <StatCard
             label="Total views"
             value={loading ? '—' : stats ? `${(stats.totalViews / 1000).toFixed(0)}K` : '—'}
@@ -86,7 +86,7 @@ export default function AnalyticsPage() {
           />
         </div>
 
-        <div className="grid gap-[14px]" style={{ gridTemplateColumns: '1fr 300px' }}>
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-[14px] items-start">
           {/* Chart */}
           <Panel title={`Views over time (${range} days)`} icon="ti-chart-line">
             {loading
@@ -121,7 +121,7 @@ export default function AnalyticsPage() {
                     </div>
                     <div className="flex-1">
                       <div className="text-[11px] font-[500]">{meta.label}</div>
-                      <div className="text-[9px] text-text3 font-mono">{a.handle}</div>
+                      <div className="text-[10px] text-text3 font-mono">{a.handle}</div>
                     </div>
                     <div className="font-display text-[13px] font-[700] text-accent">{a.estimatedRevenue}</div>
                   </div>

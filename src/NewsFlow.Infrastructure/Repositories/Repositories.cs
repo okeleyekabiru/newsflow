@@ -55,6 +55,46 @@ public class ArticleRepository : Repository<Article>, IArticleRepository
 
     public Task<bool> ExistsByTitleAsync(string title, Guid userId, CancellationToken ct = default) =>
         Set.AnyAsync(a => a.Title == title && a.UserId == userId, ct);
+
+    public Task<bool> ExistsBySourceUrlAsync(string sourceUrl, Guid userId, CancellationToken ct = default) =>
+        Set.AnyAsync(a => a.SourceUrl == sourceUrl && a.UserId == userId, ct);
+
+    public async Task<FeedPageResult> GetFeedPageAsync(
+        Guid userId, ArticleStatus? status, ArticleCategory? category,
+        int page, int perPage, CancellationToken ct = default)
+    {
+        var sources = Db.Set<Source>();
+
+        // All of the user's articles matching the filters, with older duplicate drafts collapsed:
+        // a draft is hidden when another article with the same title is already published, newer,
+        // or saved at the same instant with a higher Id (copies created in one ingest batch).
+        var filtered = Set.Where(a => a.UserId == userId);
+        if (status.HasValue)   filtered = filtered.Where(a => a.Status == status.Value);
+        if (category.HasValue) filtered = filtered.Where(a => a.Category == category.Value);
+        filtered = filtered.Where(a =>
+            a.Status != ArticleStatus.Draft ||
+            !Set.Any(b => b.UserId == userId && b.Id != a.Id && b.Title == a.Title &&
+                          (b.Status != ArticleStatus.Draft ||
+                           b.CreatedAt > a.CreatedAt ||
+                           (b.CreatedAt == a.CreatedAt && b.Id.CompareTo(a.Id) > 0))));
+
+        // Only articles whose source is active (manual articles have no source and always show).
+        var visible = filtered.Where(a =>
+            a.SourceName == null ||
+            sources.Any(s => s.UserId == userId && s.IsActive && s.Name == a.SourceName));
+
+        var total  = await visible.CountAsync(ct);
+        var hidden = await filtered.CountAsync(ct) - total;
+        var items  = await visible
+            .OrderByDescending(a => a.UpdatedAt)
+            .ThenByDescending(a => a.Id)
+            .Skip((page - 1) * perPage)
+            .Take(perPage)
+            .AsNoTracking()
+            .ToListAsync(ct);
+
+        return new FeedPageResult(items, total, hidden);
+    }
 }
 
 public class PostRepository : Repository<Post>, IPostRepository
@@ -103,6 +143,16 @@ public class FlaggedPostRepository : Repository<FlaggedPost>, IFlaggedPostReposi
         Set.Include(f => f.Article)
            .Include(f => f.AuditLogs)
            .FirstOrDefaultAsync(f => f.Id == id, ct);
+
+    // New audit-log entries already carry a client-generated Id (BaseEntity), so EF's
+    // Update()/DetectChanges would treat them as existing rows and issue an UPDATE that
+    // affects 0 rows (DbUpdateConcurrencyException). Register them explicitly as inserts.
+    public void AddNewAuditLogs(FlaggedPost flag)
+    {
+        foreach (var log in flag.AuditLogs)
+            if (Db.Entry(log).State == EntityState.Detached)
+                Db.Set<FlagAuditLog>().Add(log);
+    }
 }
 
 public class FlagRuleConfigRepository : Repository<FlagRuleConfig>, IFlagRuleConfigRepository

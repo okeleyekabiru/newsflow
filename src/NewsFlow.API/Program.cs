@@ -68,6 +68,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Load secrets.json if present (gitignored — never committed)
 builder.Configuration.AddJsonFile("secrets.json", optional: true, reloadOnChange: false);
+// Re-add environment variables so they override secrets.json (e.g. Platforms__TikTok__ClientKey
+// from docker-compose); otherwise an empty value in secrets.json silently wins.
+builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddControllers()
     .AddJsonOptions(o =>

@@ -63,7 +63,7 @@ public class IngestWorker : BackgroundService
 
             try
             {
-                stories = await FetchStoriesAsync(source, ct);
+                stories = await FetchStoriesAsync(source, uow, ct);
             }
             catch (Exception ex)
             {
@@ -76,7 +76,7 @@ public class IngestWorker : BackgroundService
             {
                 var context = new IngestContext(
                     story.Title, story.Content, story.SourceName, story.SourceUrl, source.UserId,
-                    story.ThumbnailUrl, story.VideoUrl);
+                    story.ThumbnailUrl, story.VideoUrl, story.ArticleUrl);
 
                 var pipeline = pipelineFactory.Build();
                 await pipeline.HandleAsync(context, ct);
@@ -102,7 +102,8 @@ public class IngestWorker : BackgroundService
                 var ctx = new IngestContext(
                     headline.Title, headline.Content,
                     headline.SourceName, headline.SourceUrl,
-                    allSources[0].UserId);
+                    allSources[0].UserId,
+                    ArticleUrl: headline.SourceUrl);
 
                 var pipeline = pipelineFactory.Build();
                 await pipeline.HandleAsync(ctx, ct);
@@ -118,14 +119,15 @@ public class IngestWorker : BackgroundService
 
     private record StoryItem(
         string Title, string Content, string SourceName, string SourceUrl,
-        string? ThumbnailUrl, string? VideoUrl);
+        string? ThumbnailUrl, string? VideoUrl, string? ArticleUrl);
 
     /// <summary>
-    /// Fetches stories from an RSS/Atom feed. For items with short content (&lt;300 chars),
-    /// follows the item link and scrapes the full article body.
+    /// Fetches stories from an RSS/Atom feed. Items already ingested (same link) are skipped
+    /// before any scraping. For items with short content (&lt;300 chars) or no image, follows
+    /// the item link to scrape the article body and its preview image.
     /// Also extracts media:thumbnail and media:content video URLs.
     /// </summary>
-    private async Task<IEnumerable<StoryItem>> FetchStoriesAsync(Source source, CancellationToken ct)
+    private async Task<IEnumerable<StoryItem>> FetchStoriesAsync(Source source, IUnitOfWork uow, CancellationToken ct)
     {
         var feed = await FeedReader.ReadAsync(source.Url);
         var cutoff = DateTime.UtcNow.AddHours(-24);
@@ -139,43 +141,71 @@ public class IngestWorker : BackgroundService
         var results = new List<StoryItem>();
         foreach (var item in candidates)
         {
+            var link = string.IsNullOrWhiteSpace(item.Link) ? null : item.Link.Trim();
+
+            // Don't re-scrape stories we already have; the pipeline would drop them anyway.
+            if (link is not null && await uow.Articles.ExistsBySourceUrlAsync(link, source.UserId, ct))
+                continue;
+
             var raw   = string.IsNullOrWhiteSpace(item.Content) ? item.Description ?? "" : item.Content;
-            var clean = StripHtml(raw);
-            var full  = await FetchFullContentAsync(item.Link, clean, ct);
+            var clean = HtmlToText(raw);
             var (thumb, video) = ExtractMedia(item);
-            results.Add(new StoryItem(item.Title?.Trim() ?? "(no title)", full, source.Name, source.Url, thumb, video));
+            var (full, pageImage) = await FetchFullContentAsync(link, clean, needImage: thumb is null, ct);
+            results.Add(new StoryItem(
+                item.Title?.Trim() ?? "(no title)", full, source.Name, source.Url,
+                thumb ?? pageImage, video, link));
         }
         return results;
     }
 
     /// <summary>
-    /// If the RSS snippet is short (&lt;300 chars), fetches the linked article page and
-    /// extracts the body text using common article selectors.  Falls back to the
-    /// original snippet on any error or when scraping yields less content.
+    /// If the RSS snippet is short (&lt;300 chars) or an image is still needed, fetches the linked
+    /// article page. Extracts the body as paragraphs using common article selectors and the
+    /// page's og:image. Falls back to the original snippet on any error or when scraping
+    /// yields less content.
     /// </summary>
-    private async Task<string> FetchFullContentAsync(string? url, string fallback, CancellationToken ct)
+    private async Task<(string Text, string? ImageUrl)> FetchFullContentAsync(
+        string? url, string fallback, bool needImage, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(url)) return fallback;
+        if (string.IsNullOrWhiteSpace(url)) return (fallback, null);
 
         var truncated = fallback.Contains("Continue reading", StringComparison.OrdinalIgnoreCase) ||
                         fallback.Contains("Read more", StringComparison.OrdinalIgnoreCase) ||
                         fallback.EndsWith("…", StringComparison.Ordinal);
+        // Many feeds (The Guardian, Al Jazeera) put only the standfirst or first paragraphs in the
+        // item, a few hundred characters with no truncation marker, so scrape anything shorter
+        // than a typical full article. The page text is kept only when it is longer.
+        var needText = fallback.Length < 2000 || truncated;
 
-        if (fallback.Length >= 300 && !truncated) return fallback;
+        if (!needText && !needImage) return (fallback, null);
 
         try
         {
             var client = _http.CreateClient("scraper");
             using var response = await client.GetAsync(url, ct);
-            if (!response.IsSuccessStatusCode) return fallback;
+            if (!response.IsSuccessStatusCode) return (fallback, null);
 
             var html = await response.Content.ReadAsStringAsync(ct);
             var doc  = new HtmlDocument();
             doc.LoadHtml(html);
 
-            // Strip non-content nodes
+            var image = needImage ? ExtractPageImage(doc, url) : null;
+            if (!needText) return (fallback, image);
+
+            // Strip non-content nodes: photo captions and credits, "Recommended Stories"-style
+            // link lists (e.g. Al Jazeera's section.more-on) and screen-reader-only labels.
             var trash = doc.DocumentNode
-                .SelectNodes("//script|//style|//nav|//header|//footer|//aside|//iframe|//form");
+                .SelectNodes("//script|//style|//nav|//header|//footer|//aside|//iframe|//form|//figure|//figcaption|//picture|//noscript|//button" +
+                             "|//*[contains(@class,'more-on') or contains(@class,'recommended') or contains(@class,'read-more')" +
+                             " or contains(@class,'screen-reader-text') or contains(@class,'sr-only') or contains(@class,'visually-hidden')" +
+                             // Save/bookmark and share widgets, whose labels are <p>/<span>, not <button>
+                             " or contains(@class,'share') or contains(@class,'reading-list') or contains(@class,'bookmark')" +
+                             // BBC: "Related topics" tags, "More on this story" links, "Get in touch" call-out
+                             " or @data-block='topicList' or @data-block='promoList' or @data-block='uploaderEmbed']" +
+                             // Guardian: "Get our email, free app or podcast" under the standfirst,
+                             // and the "Explore more on these topics" tag list
+                             "|//*[@data-gu-name='standfirst']//ul" +
+                             "|//div[span[normalize-space()='Explore more on these topics']]");
             if (trash is not null)
                 foreach (var node in trash.ToList()) node.Remove();
 
@@ -189,15 +219,57 @@ public class IngestWorker : BackgroundService
                 doc.DocumentNode.SelectSingleNode("//*[contains(@class,'entry-content')]") ??
                 doc.DocumentNode.SelectSingleNode("//main");
 
-            var text = StripHtml((contentNode ?? doc.DocumentNode).InnerText);
+            var text = NodeToText(contentNode ?? doc.DocumentNode);
 
-            return text.Length > fallback.Length + 50 ? text : fallback;
+            return (text.Length > fallback.Length + 50 ? text : fallback, image);
         }
         catch
         {
-            return fallback;
+            return (fallback, null);
         }
     }
+
+    /// <summary>Reads the page's preview image (og:image / twitter:image) as an absolute URL.</summary>
+    private static string? ExtractPageImage(HtmlDocument doc, string pageUrl)
+    {
+        var content =
+            doc.DocumentNode.SelectSingleNode("//meta[@property='og:image']")?.GetAttributeValue("content", null) ??
+            doc.DocumentNode.SelectSingleNode("//meta[@name='twitter:image']")?.GetAttributeValue("content", null);
+        if (string.IsNullOrWhiteSpace(content)) return null;
+        content = HtmlEntity.DeEntitize(content.Trim());
+        return Uri.TryCreate(new Uri(pageUrl), content, out var abs) &&
+               (abs.Scheme == Uri.UriSchemeHttps || abs.Scheme == Uri.UriSchemeHttp)
+            ? abs.ToString()
+            : null;
+    }
+
+    /// <summary>
+    /// Converts an HTML fragment to plain text, keeping paragraph breaks ("\n\n") so the
+    /// UI can render paragraphs instead of one run-on block.
+    /// </summary>
+    private static string HtmlToText(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+        var doc = new HtmlDocument();
+        doc.LoadHtml(html);
+        return NodeToText(doc.DocumentNode);
+    }
+
+    private static string NodeToText(HtmlNode root)
+    {
+        var blocks = root.SelectNodes(".//p|.//h2|.//h3|.//li|.//blockquote");
+        IEnumerable<string> parts = blocks is { Count: > 0 }
+            ? blocks
+                // Skip containers whose text is already covered by a nested block
+                .Where(n => n.SelectSingleNode(".//p|.//h2|.//h3|.//li|.//blockquote") is null)
+                .Select(n => (n.Name is "h2" or "h3" ? "## " : "") + CleanText(n.InnerText))
+            : [CleanText(root.InnerText)];
+
+        return string.Join("\n\n", parts.Where(p => p.Trim('#', ' ').Length > 0)).Trim();
+    }
+
+    private static string CleanText(string text) =>
+        Regex.Replace(HtmlEntity.DeEntitize(text), @"\s+", " ").Trim();
 
     private static readonly XNamespace MediaNs = "http://search.yahoo.com/mrss/";
 
@@ -235,13 +307,6 @@ public class IngestWorker : BackgroundService
         return (thumb ?? imageUrl, videoUrl);
     }
 
-    private static string StripHtml(string html)
-    {
-        if (string.IsNullOrWhiteSpace(html)) return string.Empty;
-        var doc = new HtmlDocument();
-        doc.LoadHtml(html);
-        return Regex.Replace(doc.DocumentNode.InnerText, @"\s+", " ").Trim();
-    }
 }
 
 // ── NewsApiService ────────────────────────────────────────────────────────────

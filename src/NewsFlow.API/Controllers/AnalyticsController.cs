@@ -40,7 +40,20 @@ public class AnalyticsController : ControllerBase
         [FromQuery] DateTime to,
         CancellationToken ct)
     {
-        var result = await _mediator.Send(new GetRevenueQuery(UserId, from, to), ct);
+        // Query-string dates arrive with Kind=Unspecified, which Npgsql refuses to write to a
+        // timestamptz column (that was a 500). Treat them as UTC; a date-only "to" covers the whole day.
+        var fromUtc = ToUtc(from);
+        var toUtc   = to.TimeOfDay == TimeSpan.Zero ? ToUtc(to).AddDays(1).AddTicks(-1) : ToUtc(to);
+        if (toUtc < fromUtc) return BadRequest("'to' must be on or after 'from'.");
+
+        var result = await _mediator.Send(new GetRevenueQuery(UserId, fromUtc, toUtc), ct);
         return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
     }
+
+    private static DateTime ToUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc   => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _                  => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
 }

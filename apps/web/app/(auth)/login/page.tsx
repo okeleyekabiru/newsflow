@@ -3,6 +3,7 @@
 import { useState, FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { API_BASE, friendlyAuthError } from '@/lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,21 +17,21 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body?.error ?? `HTTP ${res.status}`);
+        const body = await res.json().catch(() => null);
+        throw new Error(friendlyAuthError(res.status, body, 'login'));
       }
       const { accessToken, refreshToken } = await res.json();
       localStorage.setItem('access_token',  accessToken);
       localStorage.setItem('refresh_token', refreshToken);
       router.push('/');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      setError(err instanceof TypeError ? friendlyAuthError(0, null, 'login') : err instanceof Error ? err.message : friendlyAuthError(0, null, 'login'));
     } finally {
       setLoading(false);
     }
@@ -44,7 +45,7 @@ export default function LoginPage() {
           <div className="font-display text-[28px] font-[800] tracking-[-0.5px]">
             News<span className="text-accent">Flow</span>
           </div>
-          <div className="font-mono text-[10px] text-text3 tracking-[2px] uppercase mt-1">
+          <div className="font-mono text-[11px] text-text3 tracking-[2px] uppercase mt-1">
             Media Automation Platform
           </div>
         </div>
@@ -61,19 +62,19 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-[12px]">
             <div>
-              <label className="block font-mono text-[10px] text-text3 uppercase tracking-[1px] mb-[6px]">Email</label>
+              <label htmlFor="login-email" className="block font-mono text-[11px] text-text3 uppercase tracking-[1px] mb-[6px]">Email</label>
               <input
-                type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-[9px] rounded-[8px] text-[13px] outline-none transition-all"
+                id="login-email" autoComplete="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3 py-[9px] rounded-[8px] text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent transition-all"
                 style={{ background: 'var(--bg3)', border: '1px solid var(--border)', color: 'var(--text)' }}
                 placeholder="you@example.com"
               />
             </div>
             <div>
-              <label className="block font-mono text-[10px] text-text3 uppercase tracking-[1px] mb-[6px]">Password</label>
+              <label htmlFor="login-password" className="block font-mono text-[11px] text-text3 uppercase tracking-[1px] mb-[6px]">Password</label>
               <input
-                type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3 py-[9px] rounded-[8px] text-[13px] outline-none"
+                id="login-password" autoComplete="current-password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3 py-[9px] rounded-[8px] text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 style={{ background: 'var(--bg3)', border: '1px solid var(--border)', color: 'var(--text)' }}
                 placeholder="••••••••"
               />

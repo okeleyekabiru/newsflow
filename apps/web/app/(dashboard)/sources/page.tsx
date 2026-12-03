@@ -109,44 +109,44 @@ export default function SourcesPage() {
         </button>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
 
         {/* Add-source form */}
         {showForm && (
           <Panel title="Add new feed source" icon="ti-rss">
             <form onSubmit={handleAdd} className="flex flex-col gap-[10px]">
-              <div className="grid grid-cols-2 gap-[10px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-[10px]">
                 <div className="flex flex-col gap-[4px]">
-                  <label className="text-[10px] text-text3 font-mono uppercase tracking-[1px]">Source name</label>
+                  <label className="text-[11px] text-text3 font-mono uppercase tracking-[1px]">Source name</label>
                   <input
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. BBC News"
-                    className="text-[12px] px-[10px] py-[7px] rounded-[7px] outline-none focus:ring-1"
+                    className="text-[12px] px-[10px] py-[7px] rounded-[7px] outline-none focus-visible:ring-2 focus-visible:ring-accent focus:ring-1"
                     style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
                   />
                 </div>
                 <div className="flex flex-col gap-[4px]">
-                  <label className="text-[10px] text-text3 font-mono uppercase tracking-[1px]">Feed type</label>
+                  <label className="text-[11px] text-text3 font-mono uppercase tracking-[1px]">Feed type</label>
                   <select
                     value={type}
                     onChange={(e) => setType(e.target.value)}
-                    className="text-[12px] px-[10px] py-[7px] rounded-[7px] outline-none cursor-pointer"
+                    className="text-[12px] px-[10px] py-[7px] rounded-[7px] outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
                     style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}>
                     {TYPE_OPTS.map((t) => <option key={t}>{t}</option>)}
                   </select>
                 </div>
               </div>
               <div className="flex flex-col gap-[4px]">
-                <label className="text-[10px] text-text3 font-mono uppercase tracking-[1px]">Feed URL</label>
+                <label className="text-[11px] text-text3 font-mono uppercase tracking-[1px]">Feed URL</label>
                 <input
                   required
                   type="url"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   placeholder="https://feeds.example.com/rss.xml"
-                  className="text-[12px] px-[10px] py-[7px] rounded-[7px] outline-none focus:ring-1 w-full"
+                  className="text-[12px] px-[10px] py-[7px] rounded-[7px] outline-none focus-visible:ring-2 focus-visible:ring-accent focus:ring-1 w-full"
                   style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
                 />
               </div>
@@ -169,15 +169,15 @@ export default function SourcesPage() {
         )}
 
         {/* Summary */}
-        <div className="grid grid-cols-3 gap-[10px]">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-[10px] shrink-0">
           {[
             { label: 'Total sources',   value: sources.length, icon: 'ti-rss',           color: 'var(--text)' },
             { label: 'Active',          value: active.length,  icon: 'ti-circle-check',  color: 'var(--accent)' },
-            { label: 'Paused',          value: inactive.length,icon: 'ti-circle-pause',  color: 'var(--text3)' },
+            { label: 'Paused',          value: inactive.length,icon: 'ti-player-pause',  color: 'var(--text3)' },
           ].map(({ label, value, icon, color }) => (
             <div key={label} className="rounded-[9px] p-[12px]"
               style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
-              <div className="flex items-center gap-[6px] text-[10px] text-text3 font-mono mb-[4px]">
+              <div className="flex items-center gap-[6px] text-[11px] text-text3 font-mono mb-[4px]">
                 <i className={`ti ${icon}`} style={{ color }} /> {label}
               </div>
               <div className="text-[22px] font-[700] font-display" style={{ color }}>{value}</div>
@@ -222,28 +222,28 @@ export default function SourcesPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-[6px] mb-[2px]">
                         <span className="text-[12px] font-[500] text-text truncate">{src.name}</span>
-                        <span className="text-[9px] font-mono px-[5px] py-[1px] rounded-[4px]"
+                        <span className="text-[10px] font-mono px-[5px] py-[1px] rounded-[4px]"
                           style={{ background: 'var(--bg3)', color: 'var(--text3)', border: '1px solid var(--border)' }}>
                           {src.type}
                         </span>
                         {src.isTrusted && (
-                          <span className="text-[9px] font-mono px-[5px] py-[1px] rounded-[4px]"
+                          <span className="text-[10px] font-mono px-[5px] py-[1px] rounded-[4px]"
                             style={{ background: 'rgba(0,229,160,.1)', color: 'var(--accent)', border: '1px solid rgba(0,229,160,.3)' }}>
                             <i className="ti ti-shield-check mr-[2px]" />Trusted
                           </span>
                         )}
                         {!src.isActive && (
-                          <span className="text-[9px] font-mono px-[5px] py-[1px] rounded-[4px]"
+                          <span className="text-[10px] font-mono px-[5px] py-[1px] rounded-[4px]"
                             style={{ background: 'rgba(255,255,255,.04)', color: 'var(--text3)', border: '1px solid var(--border)' }}>
                             Paused
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-text3 font-mono truncate">{src.url}</div>
+                      <div className="text-[11px] text-text3 font-mono truncate">{src.url}</div>
                     </div>
 
                     {/* Last fetched */}
-                    <div className="text-[10px] text-text3 font-mono flex-shrink-0 hidden sm:block">
+                    <div className="text-[11px] text-text3 font-mono flex-shrink-0 hidden sm:block">
                       {relativeTime(src.lastFetchedAt)}
                     </div>
 

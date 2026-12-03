@@ -17,11 +17,22 @@
 
   --text:    #e8ecf4;
   --text2:   #8a94b0;
-  --text3:   #4a5470;
+  /* Was #4a5470 (≈2.1:1 on cards). #7480a0 meets WCAG AA (≈4.6:1). */
+  --text3:   #7480a0;
 
   --red:     #ff4560;
   --yellow:  #ffb700;
   --purple:  #a855f7;
+  --cyan:    #22d3ee;
+
+  /* The app is dark-only: render native controls (select, checkbox, range) dark too. */
+  color-scheme: dark;
+}
+
+/* Visible keyboard focus everywhere (mouse clicks don't trigger :focus-visible). */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ── Base reset ──────────────────────────────────────────────────────────── */
@@ -46,6 +57,10 @@ html, body {
 
 /* ── Utility classes (not in Tailwind core) ──────────────────────────────── */
 @layer components {
+  /* Ghost button hover state (class was used but never defined) */
+  .btn-ghost { transition: color .12s, background-color .12s, border-color .12s; }
+  .btn-ghost:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,.04); border-color: var(--border2); }
+
   /* Status badges */
   .badge-auto    { @apply bg-[rgba(0,229,160,0.10)] text-accent; }
   .badge-review  { @apply bg-[rgba(255,183,0,0.10)] text-yellow; }

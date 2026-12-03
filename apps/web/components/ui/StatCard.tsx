@@ -16,10 +16,10 @@ export default function StatCard({ label, value, sub, subHighlight, color }: Sta
         '--bar-color': color ?? 'var(--accent)',
       } as React.CSSProperties}
     >
-      <div className="font-mono text-[10px] text-text3 uppercase tracking-[1px] mb-1">{label}</div>
+      <div className="font-mono text-[11px] text-text3 uppercase tracking-[1px] mb-1">{label}</div>
       <div className="font-display text-[22px] font-[700]">{value}</div>
       {(sub || subHighlight) && (
-        <div className="text-[10px] text-text3 mt-[3px]">
+        <div className="text-[11px] text-text3 mt-[3px]">
           {subHighlight && <span className="text-accent">{subHighlight}</span>}
           {sub && ` ${sub}`}
         </div>

@@ -182,14 +182,14 @@ export default function SettingsPage() {
         </button>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
         {/* ── Content filters (live) ──────────────────────────────────────── */}
         <Panel title="Content filters" icon="ti-shield-check" className="shrink-0">
           {loading ? (
             <div className="text-text3 text-[12px] font-mono py-4">Loading rules…</div>
           ) : (
             <div className="flex flex-col gap-[12px]">
-              <p className="text-[10px] text-text3 font-mono">
+              <p className="text-[11px] text-text3 font-mono">
                 Per-category rules drive the safety pipeline. Pick a category, adjust its rule, then save.
               </p>
 
@@ -202,7 +202,7 @@ export default function SettingsPage() {
                     <button
                       key={c}
                       onClick={() => selectCategory(c)}
-                      className="flex items-center gap-[5px] font-mono text-[10px] px-[9px] py-[4px] rounded-[20px]"
+                      className="flex items-center gap-[5px] font-mono text-[11px] px-[9px] py-[4px] rounded-[20px]"
                       style={{
                         background: active ? 'rgba(0,229,160,.12)' : 'var(--bg3)',
                         border: `1px solid ${active ? 'rgba(0,229,160,.4)' : 'var(--border)'}`,
@@ -212,7 +212,7 @@ export default function SettingsPage() {
                       {CATEGORY_LABEL[c]}
                       {configured && (
                         <i
-                          className="ti ti-point-filled text-[10px]"
+                          className="ti ti-point-filled text-[11px]"
                           style={{ color: active ? 'var(--accent)' : 'var(--text3)' }}
                           title="Custom rule configured"
                         />
@@ -225,7 +225,7 @@ export default function SettingsPage() {
               {/* Editable rule form */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-[12px]">
                 <label className="flex flex-col gap-[4px]">
-                  <span className="text-[10px] text-text3 font-mono">Default decision</span>
+                  <span className="text-[11px] text-text3 font-mono">Default decision</span>
                   <select
                     value={form.defaultDecision}
                     onChange={(e) =>
@@ -243,7 +243,7 @@ export default function SettingsPage() {
                 </label>
 
                 <label className="flex flex-col gap-[4px]">
-                  <span className="text-[10px] text-text3 font-mono">
+                  <span className="text-[11px] text-text3 font-mono">
                     Sensitivity threshold ({form.severityThreshold}/10)
                   </span>
                   <input
@@ -259,7 +259,7 @@ export default function SettingsPage() {
                 </label>
 
                 <label className="flex flex-col gap-[4px] md:col-span-2">
-                  <span className="text-[10px] text-text3 font-mono">Blocked keywords (comma-separated)</span>
+                  <span className="text-[11px] text-text3 font-mono">Blocked keywords (comma-separated)</span>
                   <input
                     type="text"
                     value={form.blockedKeywords}
@@ -271,7 +271,7 @@ export default function SettingsPage() {
                 </label>
 
                 <label className="flex flex-col gap-[4px] md:col-span-2">
-                  <span className="text-[10px] text-text3 font-mono">Trusted sources (comma-separated)</span>
+                  <span className="text-[11px] text-text3 font-mono">Trusted sources (comma-separated)</span>
                   <input
                     type="text"
                     value={form.trustedSources}
@@ -283,7 +283,7 @@ export default function SettingsPage() {
                 </label>
 
                 <label className="flex flex-col gap-[4px]">
-                  <span className="text-[10px] text-text3 font-mono">Escalation email</span>
+                  <span className="text-[11px] text-text3 font-mono">Escalation email</span>
                   <input
                     type="email"
                     value={form.escalationEmail}
@@ -348,11 +348,11 @@ export default function SettingsPage() {
                     <i className={`ti ${r.icon} text-text3 text-[13px]`} />
                     <div>
                       <div className="text-[12px]">{r.label}</div>
-                      {r.sub && <div className="text-[10px] text-text3 font-mono">{r.sub}</div>}
+                      {r.sub && <div className="text-[11px] text-text3 font-mono">{r.sub}</div>}
                     </div>
                   </div>
                   <div
-                    className="flex items-center gap-[5px] font-mono text-[10px] px-[10px] py-[4px] rounded-[20px]"
+                    className="flex items-center gap-[5px] font-mono text-[11px] px-[10px] py-[4px] rounded-[20px]"
                     style={{ background: 'var(--bg3)', border: '1px solid var(--border)', color: 'var(--text2)' }}
                   >
                     {r.value}
@@ -379,10 +379,10 @@ export default function SettingsPage() {
               >
                 <div className="flex-1">
                   <div className="text-[11px] font-[500]">{k.label}</div>
-                  <div className="text-[10px] font-mono text-text3 mt-[1px]">{k.key}</div>
+                  <div className="text-[11px] font-mono text-text3 mt-[1px]">{k.key}</div>
                 </div>
                 <span
-                  className={`font-mono text-[9px] px-[7px] py-[2px] rounded-[20px] ${
+                  className={`font-mono text-[10px] px-[7px] py-[2px] rounded-[20px] ${
                     k.connected
                       ? 'text-accent bg-[rgba(0,229,160,.1)] border border-[rgba(0,229,160,.3)]'
                       : 'text-text3 bg-bg2 border border-border'

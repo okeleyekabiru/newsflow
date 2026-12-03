@@ -3,9 +3,13 @@
  */
 import { test, expect, APIRequestContext } from '@playwright/test';
 
-const API   = 'http://localhost:5000';
-const EMAIL = 'kabiotobiano@gmail.com';
-const PASS  = 'Abiola123456%';
+const API   = process.env.E2E_API_URL ?? 'http://127.0.0.1:5000';
+// Credentials come from the environment; never commit real ones.
+//   E2E_EMAIL=you@example.com E2E_PASSWORD=... npx playwright test
+const EMAIL = process.env.E2E_EMAIL ?? '';
+const PASS  = process.env.E2E_PASSWORD ?? '';
+
+test.skip(!EMAIL || !PASS, 'Set E2E_EMAIL and E2E_PASSWORD to run the real-account login tests.');
 
 const RSS_SOURCES = [
   // General / World

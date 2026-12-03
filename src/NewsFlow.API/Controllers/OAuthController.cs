@@ -70,15 +70,24 @@ public class OAuthController : ControllerBase
         var userId = await ConsumePreAuthAsync(pre);
         if (userId is null) return BadRequest("Invalid or expired pre-auth token.");
 
+        // TikTok requires PKCE, but unlike RFC 7636 it expects the challenge as the
+        // HEX-encoded SHA-256 of the verifier (not base64url).
+        var (verifier, _) = GeneratePkce();
+        var challenge = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))).ToLowerInvariant();
         var state = Guid.NewGuid().ToString("N");
+
+        await _cache.SetStringAsync($"pkce:{state}", verifier,
+            new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10) });
         await CacheUserStateAsync(state, userId.Value);
 
         var url = "https://www.tiktok.com/v2/auth/authorize/" +
-                  $"?client_key={_config["Platforms:TikTok:ClientKey"]}" +
+                  $"?client_key={Uri.EscapeDataString(_config["Platforms:TikTok:ClientKey"]!)}" +
                   $"&scope=user.info.basic,video.publish" +
                   $"&response_type=code" +
                   $"&redirect_uri={Uri.EscapeDataString(BuildCallbackUrl("tiktok"))}" +
-                  $"&state={state}";
+                  $"&state={state}" +
+                  $"&code_challenge={challenge}" +
+                  $"&code_challenge_method=S256";
         return Redirect(url);
     }
 
@@ -90,8 +99,10 @@ public class OAuthController : ControllerBase
         if (!string.IsNullOrEmpty(error))
             return Redirect(FrontendUrl($"/accounts?error={Uri.EscapeDataString(error)}"));
 
-        var userId = await ConsumeUserStateAsync(state);
-        if (userId is null) return BadRequest("Invalid or expired OAuth state.");
+        var verifier = await _cache.GetStringAsync($"pkce:{state}");
+        var userId   = await ConsumeUserStateAsync(state);
+        if (verifier is null || userId is null) return BadRequest("Invalid or expired OAuth state.");
+        await _cache.RemoveAsync($"pkce:{state}");
 
         if (string.IsNullOrEmpty(code)) return BadRequest("Missing authorization code.");
 
@@ -105,14 +116,19 @@ public class OAuthController : ControllerBase
                 ["code"]          = code,
                 ["grant_type"]    = "authorization_code",
                 ["redirect_uri"]  = BuildCallbackUrl("tiktok"),
+                ["code_verifier"] = verifier,
             }), ct);
 
-        if (!resp.IsSuccessStatusCode)
-            return BadRequest("Failed to exchange TikTok authorization code.");
-
-        using var doc   = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-        var root        = doc.RootElement;
-        var accessToken = root.GetProperty("access_token").GetString()!;
+        // TikTok can report errors in the JSON body, so check for access_token too.
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+        var root      = doc.RootElement;
+        if (!resp.IsSuccessStatusCode || !root.TryGetProperty("access_token", out var at))
+        {
+            _logger.LogError("TikTok token exchange failed ({Status}): {Body}", (int)resp.StatusCode, body);
+            return Redirect(FrontendUrl("/accounts?error=tiktok_token_exchange_failed"));
+        }
+        var accessToken = at.GetString()!;
         var openId      = root.TryGetProperty("open_id",       out var oi) ? oi.GetString() ?? "tiktok_user" : "tiktok_user";
         var refreshTok  = root.TryGetProperty("refresh_token", out var rt) ? rt.GetString() : null;
         var expiresIn   = root.TryGetProperty("expires_in",    out var ex) ? (int?)ex.GetInt32() : null;

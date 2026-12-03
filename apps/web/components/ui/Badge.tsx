@@ -22,9 +22,9 @@ const VARIANT_CLASS: Record<Variant, string> = {
 export default function Badge({ variant, icon, children }: BadgeProps) {
   return (
     <span
-      className={`inline-flex items-center gap-[3px] text-[9px] px-[6px] py-[2px] rounded-[20px] font-mono font-[500] ${VARIANT_CLASS[variant]}`}
+      className={`inline-flex items-center gap-[3px] text-[11px] leading-[1.3] px-[7px] py-[2px] rounded-[20px] font-mono font-[500] ${VARIANT_CLASS[variant]}`}
     >
-      {icon && <i className={`ti ${icon} text-[9px]`} />}
+      {icon && <i className={`ti ${icon} text-[11px]`} aria-hidden />}
       {children}
     </span>
   );

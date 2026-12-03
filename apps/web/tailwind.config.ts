@@ -24,6 +24,7 @@ const config: Config = {
         red:      'var(--red)',
         yellow:   'var(--yellow)',
         purple:   'var(--purple)',
+        cyan:     'var(--cyan)',
       },
       fontFamily: {
         sans:  ['DM Sans', 'sans-serif'],

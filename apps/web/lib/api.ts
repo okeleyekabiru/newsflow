@@ -4,7 +4,49 @@
  * On 401, attempts a token refresh then retries once.
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
+
+// ── Current user (decoded from the access token; display only, not trusted) ──
+
+export interface CurrentUser { name: string; email: string; plan: string }
+
+const CLAIM_NAME  = 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name';
+const CLAIM_EMAIL = 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress';
+
+export function getCurrentUser(): CurrentUser | null {
+  if (typeof window === 'undefined') return null;
+  const token = localStorage.getItem('access_token');
+  if (!token) return null;
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = decodeURIComponent(
+      atob(part).split('').map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join(''),
+    );
+    const claims = JSON.parse(json) as Record<string, string>;
+    return {
+      name:  claims[CLAIM_NAME]  ?? claims.name  ?? '',
+      email: claims[CLAIM_EMAIL] ?? claims.email ?? '',
+      plan:  claims.plan ?? '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Turns an API/auth failure into a message a person can act on. */
+export function friendlyAuthError(status: number, body: { error?: string; title?: string; errors?: Record<string, string[]> } | null, kind: 'login' | 'register'): string {
+  if (body?.errors) {
+    const first = Object.values(body.errors).flat()[0];
+    if (first) return first;
+  }
+  if (body?.error && !/^HTTP \d+$/.test(body.error)) return body.error;
+  if (status === 401) return kind === 'login' ? 'Incorrect email or password.' : 'You are not allowed to do that.';
+  if (status === 409) return 'An account with this email already exists.';
+  if (status === 429) return 'Too many attempts. Wait a minute and try again.';
+  if (status >= 500) return 'The server had a problem. Try again in a moment.';
+  if (status === 0) return 'Cannot reach the server. Check your connection.';
+  return kind === 'login' ? 'Sign-in failed. Check your details and try again.' : 'Could not create your account. Check your details and try again.';
+}
 
 // ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -96,6 +138,8 @@ export interface FeedPage {
   total: number;
   page: number;
   perPage: number;
+  /** Articles that exist but are hidden because their source is paused or removed. */
+  hiddenCount?: number;
 }
 
 /** Decisions the safety pipeline can take for a category. Must match the API ContentDecision enum. */
@@ -230,6 +274,14 @@ export const api = {
     const qs = new URLSearchParams(params as Record<string, string>).toString();
     const page = await apiFetch<FeedPage>(`/api/feed${qs ? `?${qs}` : ''}`);
     return Array.isArray(page) ? page : (page?.items ?? []);
+  },
+  /** Like getFeed but returns paging info (total, hiddenCount) as well as the items. */
+  getFeedPage: (params: { status?: string; category?: string; page?: number; perPage?: number } = {}) => {
+    const clean = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+    ) as Record<string, string>;
+    const qs = new URLSearchParams(clean).toString();
+    return apiFetch<FeedPage>(`/api/feed${qs ? `?${qs}` : ''}`);
   },
 
   // Articles
