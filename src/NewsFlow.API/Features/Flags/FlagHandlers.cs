@@ -66,7 +66,8 @@ public class ApproveFlagHandler : IRequestHandler<ApproveFlagCommand, Result>
         var result = flag.Approve(cmd.ReviewerId, cmd.Notes);
         if (result.IsFailure) return result;
 
-        _uow.FlaggedPosts.Update(flag);
+        // flag is tracked; only the new audit-log rows need registering (Update() would mark them Modified)
+        _uow.FlaggedPosts.AddNewAuditLogs(flag);
         await _uow.CommitAsync(ct);
         return Result.Success();
     }
@@ -86,7 +87,8 @@ public class RejectFlagHandler : IRequestHandler<RejectFlagCommand, Result>
         var result = flag.Reject(cmd.ReviewerId, cmd.Notes);
         if (result.IsFailure) return result;
 
-        _uow.FlaggedPosts.Update(flag);
+        // flag is tracked; only the new audit-log rows need registering (Update() would mark them Modified)
+        _uow.FlaggedPosts.AddNewAuditLogs(flag);
         await _uow.CommitAsync(ct);
         return Result.Success();
     }
@@ -114,7 +116,8 @@ public class EscalateFlagHandler : IRequestHandler<EscalateFlagCommand, Result>
         var result = flag.Escalate(cmd.ReviewerId, cmd.Notes);
         if (result.IsFailure) return result;
 
-        _uow.FlaggedPosts.Update(flag);
+        // flag is tracked; only the new audit-log rows need registering (Update() would mark them Modified)
+        _uow.FlaggedPosts.AddNewAuditLogs(flag);
         await _uow.CommitAsync(ct);
 
         if (ruleConfig?.EscalationEmail is not null)

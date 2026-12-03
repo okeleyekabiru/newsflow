@@ -62,6 +62,9 @@ public interface IFlaggedPostRepository : IRepository<FlaggedPost>
     Task<IEnumerable<FlaggedPost>> GetPendingAsync(CancellationToken ct = default);
     Task<IEnumerable<FlaggedPost>> GetByUserIdAsync(Guid userId, CancellationToken ct = default);
     Task<FlaggedPost?> GetWithAuditLogsAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Marks audit-log entries added by Approve/Reject/Escalate for insertion.</summary>
+    void AddNewAuditLogs(FlaggedPost flag);
 }
 
 public interface IFlagRuleConfigRepository : IRepository<FlagRuleConfig>

@@ -143,6 +143,16 @@ public class FlaggedPostRepository : Repository<FlaggedPost>, IFlaggedPostReposi
         Set.Include(f => f.Article)
            .Include(f => f.AuditLogs)
            .FirstOrDefaultAsync(f => f.Id == id, ct);
+
+    // New audit-log entries already carry a client-generated Id (BaseEntity), so EF's
+    // Update()/DetectChanges would treat them as existing rows and issue an UPDATE that
+    // affects 0 rows (DbUpdateConcurrencyException). Register them explicitly as inserts.
+    public void AddNewAuditLogs(FlaggedPost flag)
+    {
+        foreach (var log in flag.AuditLogs)
+            if (Db.Entry(log).State == EntityState.Detached)
+                Db.Set<FlagAuditLog>().Add(log);
+    }
 }
 
 public class FlagRuleConfigRepository : Repository<FlagRuleConfig>, IFlagRuleConfigRepository
