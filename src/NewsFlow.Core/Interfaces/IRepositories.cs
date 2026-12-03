@@ -3,6 +3,9 @@ using NewsFlow.Core.Enums;
 
 namespace NewsFlow.Core.Interfaces;
 
+/// <summary>A page of feed articles plus counts for the UI.</summary>
+public record FeedPageResult(IReadOnlyList<Article> Items, int Total, int Hidden);
+
 public interface IRepository<T> where T : class
 {
     Task<T?> GetByIdAsync(Guid id, CancellationToken ct = default);
@@ -26,9 +29,19 @@ public interface IArticleRepository : IRepository<Article>
     /// Articles with no SourceName (manually created) are always included.
     /// </summary>
     Task<IEnumerable<Article>> GetFeedArticlesAsync(Guid userId, CancellationToken ct = default);
+    /// <summary>
+    /// One page of the feed, filtered and paged in the database. Older draft copies of an
+    /// article with the same title are collapsed. <c>Hidden</c> counts articles excluded only
+    /// because their source is paused or removed, so the UI can explain the gap.
+    /// </summary>
+    Task<FeedPageResult> GetFeedPageAsync(
+        Guid userId, ArticleStatus? status, ArticleCategory? category,
+        int page, int perPage, CancellationToken ct = default);
     Task<Article?> GetWithVersionsAsync(Guid id, CancellationToken ct = default);
     Task<IEnumerable<Article>> GetByCategoryAsync(ArticleCategory category, CancellationToken ct = default);
     Task<bool> ExistsByTitleAsync(string title, Guid userId, CancellationToken ct = default);
+    /// <summary>True when the user already has an article ingested from this article URL.</summary>
+    Task<bool> ExistsBySourceUrlAsync(string sourceUrl, Guid userId, CancellationToken ct = default);
 }
 
 public interface IPostRepository : IRepository<Post>
