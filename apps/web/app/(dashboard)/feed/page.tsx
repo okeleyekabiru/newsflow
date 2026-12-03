@@ -1,264 +1,316 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import Topbar from '@/components/layout/Topbar';
 import Panel from '@/components/ui/Panel';
 import Badge from '@/components/ui/Badge';
-import Link from 'next/link';
-import { api, type FeedItem } from '@/lib/api';
+import CategoryIcon from '@/components/ui/CategoryIcon';
+import { api, ARTICLE_CATEGORIES, type FeedItem } from '@/lib/api';
+import { relativeTime, categoryLabel, categoryMeta, tint } from '@/lib/format';
 
-const CATS = [
-  { label: 'Politics',    icon: 'ti-world',              color: 'var(--accent2)', category: 'politics' },
-  { label: 'Finance',     icon: 'ti-trending-up',        color: 'var(--accent)',  category: 'finance' },
-  { label: 'Technology',  icon: 'ti-cpu',                color: 'var(--purple)',  category: 'technology' },
-  { label: 'Sports',      icon: 'ti-ball-football',      color: 'var(--yellow)',  category: 'sports' },
-  { label: 'Health',      icon: 'ti-heart-rate-monitor', color: '#22d3ee',        category: 'health' },
-  { label: 'Weather',     icon: 'ti-cloud-storm',        color: 'var(--text3)',   category: 'weather' },
-  { label: 'Science',     icon: 'ti-planet',             color: 'var(--text3)',   category: 'science' },
-];
+const PER_PAGE = 25;
 
-const CAT_ICON: Record<string, { icon: string; color: string; bg: string }> = {
-  politics:   { icon: 'ti-world',          color: 'var(--accent2)', bg: 'rgba(0,136,255,.12)' },
-  finance:    { icon: 'ti-trending-up',    color: 'var(--accent)',  bg: 'rgba(0,229,160,.10)' },
-  technology: { icon: 'ti-cpu',            color: 'var(--purple)',  bg: 'rgba(168,85,247,.10)' },
-  sports:     { icon: 'ti-ball-football',  color: 'var(--yellow)',  bg: 'rgba(255,183,0,.10)' },
-  conflict:   { icon: 'ti-alert-triangle', color: 'var(--yellow)',  bg: 'rgba(255,183,0,.10)' },
-  blocked:    { icon: 'ti-shield-x',       color: 'var(--red)',     bg: 'rgba(255,69,96,.10)' },
-};
+const STATUSES = [
+  { value: '',          label: 'All' },
+  { value: 'Draft',     label: 'Drafts' },
+  { value: 'Published', label: 'Published' },
+] as const;
 
-function itemIcon(item: FeedItem) {
-  return CAT_ICON[item.category?.toLowerCase()] ?? { icon: 'ti-news', color: 'var(--text2)', bg: 'rgba(255,255,255,.05)' };
+function StatusBadge({ status }: { status: string }) {
+  const s = status?.toLowerCase();
+  if (s === 'draft')     return <Badge variant="review" icon="ti-pencil">Draft</Badge>;
+  if (s === 'published') return <Badge variant="auto" icon="ti-check">Published</Badge>;
+  if (s === 'archived')  return <Badge variant="blocked" icon="ti-archive">Archived</Badge>;
+  return null;
 }
 
-function ItemBadges({ item }: { item: FeedItem }) {
-  const badges = [];
-  const s = item.status?.toLowerCase();
-  if (s === 'draft')     badges.push(<Badge key="d" variant="review" icon="ti-pencil">Draft</Badge>);
-  if (s === 'published') badges.push(<Badge key="p" variant="auto" icon="ti-check">Published</Badge>);
-  if (s === 'archived')  badges.push(<Badge key="a" variant="blocked" icon="ti-archive">Archived</Badge>);
-  return <>{badges}</>;
-}
-
-function relativeTime(iso: string) {
-  const diff = Date.now() - new Date(iso).getTime();
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m ago`;
-  return `${Math.floor(m / 60)}h ago`;
+function SkeletonRow() {
+  return (
+    <div className="flex gap-3 px-4 py-3 animate-pulse" aria-hidden>
+      <div className="w-[64px] h-[44px] rounded-[7px] bg-bg3 flex-shrink-0" />
+      <div className="flex-1 flex flex-col gap-2 pt-1">
+        <div className="h-[12px] rounded bg-bg3 w-3/4" />
+        <div className="h-[10px] rounded bg-bg3 w-1/3" />
+      </div>
+    </div>
+  );
 }
 
 export default function FeedPage() {
-  const router = useRouter();
-  const [items, setItems]             = useState<FeedItem[]>([]);
-  const [loading, setLoading]         = useState(true);
-  const [error, setError]             = useState('');
-  const [activeCategory, setActive]   = useState<string | null>(null);
-  const [posting, setPosting]         = useState<Set<string>>(new Set());
-  const [toast, setToast]             = useState('');
+  const [items, setItems]         = useState<FeedItem[]>([]);
+  const [total, setTotal]         = useState(0);
+  const [hidden, setHidden]       = useState(0);
+  const [page, setPage]           = useState(1);
+  const [loading, setLoading]     = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError]         = useState('');
+  const [category, setCategory]   = useState<string>('');
+  const [status, setStatus]       = useState<string>('');
+  const [posting, setPosting]     = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [reviewCount, setReviewCount] = useState(0);
+  const [toast, setToast]         = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null);
+  const requestId = useRef(0);
 
-  const load = useCallback((category?: string) => {
-    setLoading(true);
-    setError('');
-    api.getFeed(category ? { category } : undefined)
-      .then(setItems)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+  const load = useCallback(async (opts: { reset: boolean; page: number }) => {
+    const id = ++requestId.current;
+    if (opts.reset) { setLoading(true); setError(''); } else { setLoadingMore(true); }
+    try {
+      const res = await api.getFeedPage({ category, status, page: opts.page, perPage: PER_PAGE });
+      if (id !== requestId.current) return; // a newer filter change won
+      setItems((prev) => (opts.reset ? res.items : [...prev, ...res.items]));
+      setTotal(res.total);
+      setHidden(res.hiddenCount ?? 0);
+      setPage(opts.page);
+    } catch (e) {
+      if (id !== requestId.current) return;
+      setError(e instanceof Error ? e.message : 'Could not load the feed.');
+    } finally {
+      if (id === requestId.current) { setLoading(false); setLoadingMore(false); }
+    }
+  }, [category, status]);
+
+  useEffect(() => { load({ reset: true, page: 1 }); }, [load]);
+
+  useEffect(() => {
+    api.getFlags().then((f) => setReviewCount(f.length)).catch(() => {});
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-
-  function toggleCategory(cat: string) {
-    const next = activeCategory === cat ? null : cat;
-    setActive(next);
-    load(next ?? undefined);
-  }
-
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(''), 3000);
+  function showToast(msg: string, kind: 'ok' | 'err' = 'ok') {
+    setToast({ msg, kind });
+    setTimeout(() => setToast(null), 3500);
   }
 
   async function postDraft(id: string) {
-    setPosting((prev) => { const n = new Set(prev); n.add(id); return n; });
+    setConfirming(null);
+    setPosting((prev) => new Set(prev).add(id));
     try {
       await api.publishArticle(id, []);
-      setItems((prev) => prev.map((i) => i.id === id ? { ...i, status: 'published' } : i));
-      showToast('Article published successfully.');
+      setItems((prev) => prev.map((i) => (i.id === id ? { ...i, status: 'Published' } : i)));
+      showToast('Article published.');
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Post failed');
+      showToast(e instanceof Error ? e.message : 'Post failed', 'err');
     } finally {
       setPosting((prev) => { const n = new Set(prev); n.delete(id); return n; });
     }
   }
 
-  const hasReview = items.some((i) => i.status?.toLowerCase() === 'draft');
-
-  const filterBar = (
-    <div className="flex gap-[6px]">
-      <button
-        onClick={() => { setActive(null); load(); }}
-        className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[10px]">
-        <i className="ti ti-filter" /> Filter
-      </button>
-      <button
-        onClick={() => load(activeCategory ?? undefined)}
-        className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[10px]">
-        <i className="ti ti-refresh" /> Refresh
-      </button>
-    </div>
-  );
+  const filtered = !!category || !!status;
+  const hasMore = items.length < total;
 
   return (
     <>
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 px-4 py-2 rounded-[8px] text-[12px] font-[500]"
-          style={{ background: 'var(--bg3)', border: '1px solid var(--border)', color: 'var(--text)' }}>
-          {toast}
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 px-4 py-[10px] rounded-[8px] text-[13px] font-[500] bg-bg3 border text-text"
+          style={{ borderColor: toast.kind === 'err' ? 'var(--red)' : 'var(--border)' }}
+        >
+          {toast.msg}
         </div>
       )}
 
       <Topbar title="Live news feed" live>
-        {filterBar}
+        <button
+          onClick={() => load({ reset: true, page: 1 })}
+          disabled={loading}
+          className="flex items-center gap-[5px] px-[11px] py-[6px] rounded-btn border border-border text-text2 hover:text-text text-[12px] disabled:opacity-50"
+        >
+          <i className={`ti ti-refresh ${loading ? 'animate-spin' : ''}`} aria-hidden /> Refresh
+        </button>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
-        <Panel title="Live news feed" icon="ti-rss" action={filterBar}>
-          {/* Category chips */}
-          <div className="flex flex-wrap gap-[6px] mb-[10px]">
-            {CATS.map((c) => {
-              const active = activeCategory === c.category;
-              return (
-                <button
-                  key={c.label}
-                  onClick={() => toggleCategory(c.category)}
-                  className="flex items-center gap-[5px] px-[10px] py-[5px] rounded-btn border text-[11px] font-[500] cursor-pointer"
-                  style={active
-                    ? { borderColor: c.color, background: 'rgba(0,229,160,.07)', color: c.color }
-                    : { borderColor: 'var(--border)', background: 'var(--bg3)', color: 'var(--text)' }}>
-                  <i className={`ti ${c.icon}`} /> {c.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {loading && <div className="text-text3 text-[12px] font-mono py-4">Loading feed…</div>}
-          {error && (
-            <div className="text-[12px] p-[10px] rounded-[8px]"
-              style={{ background: 'rgba(255,69,96,.1)', border: '1px solid rgba(255,69,96,.3)', color: 'var(--red)' }}>
-              {error}
-            </div>
-          )}
-          {!loading && !error && items.length === 0 && (
-            <div className="text-text3 text-[12px] font-mono py-4">No feed items found.</div>
-          )}
-
-          <div className="flex flex-col divide-y divide-border">
-            {items.map((item) => {
-              const ic = itemIcon(item);
-              const isDraft = item.status?.toLowerCase() === 'draft';
-              const isBusy = posting.has(item.id);
-              const hasThumb = !!item.thumbnailUrl;
-              const hasVideo = !!item.videoUrl;
-
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => router.push(`/feed/${item.id}`)}
-                  className="flex gap-[10px] py-[10px] first:pt-0 last:pb-0 cursor-pointer hover:bg-white/[0.02] -mx-[14px] px-[14px] rounded-[7px] transition-colors"
-                >
-                  {/* Thumbnail or category icon */}
-                  {hasThumb ? (
-                    <div className="relative w-[52px] h-[38px] rounded-[6px] overflow-hidden flex-shrink-0 mt-[2px]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={item.thumbnailUrl!}
-                        alt=""
-                        className="w-full h-full object-cover"
-                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                      />
-                      {hasVideo && (
-                        <div className="absolute inset-0 flex items-center justify-center"
-                          style={{ background: 'rgba(0,0,0,.45)' }}>
-                          <i className="ti ti-player-play-filled text-white text-[14px]" />
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="w-8 h-8 rounded-[7px] flex items-center justify-center flex-shrink-0 mt-[2px]"
-                      style={{ background: ic.bg }}>
-                      <i className={`ti ${ic.icon} text-[14px]`} style={{ color: ic.color }} />
-                    </div>
-                  )}
-
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[12px] font-[500] leading-[1.4] mb-[3px] text-text">{item.title}</div>
-                    <div className="flex items-center gap-[6px] text-[10px] text-text3 font-mono flex-wrap mb-[2px]">
-                      <span>{item.sourceName ?? item.category}</span><span>·</span>
-                      <span>{relativeTime(item.updatedAt)}</span>
-                      {hasVideo && (
-                        <span className="flex items-center gap-[3px]" style={{ color: 'var(--accent2)' }}>
-                          <i className="ti ti-player-play text-[9px]" />video
-                        </span>
-                      )}
-                      <ItemBadges item={item} />
-                    </div>
-
-                    {/* Draft action buttons */}
-                    {isDraft && (
-                      <div className="flex gap-[5px] mt-[6px]">
-                        <button
-                          onClick={(e: { stopPropagation(): void }) => { e.stopPropagation(); router.push(`/writeup?id=${item.id}`); }}
-                          className="flex items-center gap-[4px] text-[10px] px-[8px] py-[3px] rounded-[5px] cursor-pointer"
-                          style={{ background: 'var(--bg2)', color: 'var(--text2)', border: '1px solid var(--border)' }}
-                        >
-                          <i className="ti ti-pencil text-[10px]" /> Edit
-                        </button>
-                        <button
-                          onClick={(e: { stopPropagation(): void }) => { e.stopPropagation(); postDraft(item.id); }}
-                          disabled={isBusy}
-                          className="flex items-center gap-[4px] text-[10px] px-[8px] py-[3px] rounded-[5px] cursor-pointer disabled:opacity-50"
-                          style={{ background: 'rgba(0,229,160,.12)', color: 'var(--accent)', border: '1px solid rgba(0,229,160,.3)' }}
-                        >
-                          <i className="ti ti-send text-[10px]" /> {isBusy ? 'Posting…' : 'Post directly'}
-                        </button>
-                        {hasVideo && (
-                          <a href={item.videoUrl!} target="_blank" rel="noopener noreferrer"
-                            onClick={(e: { stopPropagation(): void }) => e.stopPropagation()}
-                            className="flex items-center gap-[4px] text-[10px] px-[8px] py-[3px] rounded-[5px]"
-                            style={{ background: 'rgba(0,136,255,.1)', color: 'var(--accent2)', border: '1px solid rgba(0,136,255,.25)' }}
-                          >
-                            <i className="ti ti-player-play text-[10px]" /> Watch
-                          </a>
-                        )}
-                      </div>
-                    )}
-                    {!isDraft && hasVideo && (
-                      <div className="mt-[5px]">
-                        <a href={item.videoUrl!} target="_blank" rel="noopener noreferrer"
-                          onClick={(e: { stopPropagation(): void }) => e.stopPropagation()}
-                          className="inline-flex items-center gap-[4px] text-[10px] px-[8px] py-[3px] rounded-[5px]"
-                          style={{ background: 'rgba(0,136,255,.1)', color: 'var(--accent2)', border: '1px solid rgba(0,136,255,.25)' }}
-                        >
-                          <i className="ti ti-player-play text-[10px]" /> Watch video
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Panel>
-
-        {hasReview && (
-          <div className="flex gap-[10px] items-center p-[10px_14px] rounded-[9px] text-[11px] text-text2"
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
+        {reviewCount > 0 && (
+          <div className="flex flex-wrap gap-x-[10px] gap-y-1 items-center p-[10px_14px] rounded-[9px] text-[12px] text-text2 shrink-0"
             style={{ background: 'rgba(255,183,0,.06)', border: '1px solid rgba(255,183,0,.2)' }}>
-            <i className="ti ti-alert-triangle text-yellow text-[15px] flex-shrink-0" />
-            Some articles require manual review.{' '}
-            <Link href="/review" className="text-yellow cursor-pointer">Go to review queue →</Link>
+            <i className="ti ti-alert-triangle text-yellow text-[15px] flex-shrink-0" aria-hidden />
+            {reviewCount} {reviewCount === 1 ? 'article needs' : 'articles need'} manual review before posting.
+            <Link href="/review" className="text-yellow hover:underline">Open review queue →</Link>
           </div>
         )}
+
+        <Panel padding="none">
+          {/* Filters */}
+          <div className="flex flex-col gap-[10px] p-4 border-b border-border">
+            <div className="flex flex-wrap items-center gap-2 justify-between">
+              <div role="radiogroup" aria-label="Status" className="inline-flex rounded-btn border border-border p-[2px] bg-bg2">
+                {STATUSES.map((s) => (
+                  <button
+                    key={s.value}
+                    role="radio"
+                    aria-checked={status === s.value}
+                    onClick={() => setStatus(s.value)}
+                    className={`px-[12px] py-[5px] rounded-[5px] text-[12px] font-[500] transition-colors ${
+                      status === s.value ? 'bg-bg3 text-text' : 'text-text2 hover:text-text'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[12px] text-text3 font-mono" aria-live="polite">
+                {!loading && !error && (total > 0 ? `Showing ${items.length} of ${total}` : '')}
+              </div>
+            </div>
+
+            <div className="flex gap-[6px] overflow-x-auto sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0 pb-1 sm:pb-0" aria-label="Category">
+              {['', ...ARTICLE_CATEGORIES].map((c) => {
+                const active = category === c;
+                const meta = c ? categoryMeta(c) : { icon: 'ti-layout-list', color: 'var(--accent)' };
+                return (
+                  <button
+                    key={c || 'all'}
+                    onClick={() => setCategory(c)}
+                    aria-pressed={active}
+                    className="flex items-center gap-[5px] px-[10px] py-[6px] rounded-btn border text-[12px] font-[500] whitespace-nowrap flex-shrink-0 transition-colors"
+                    style={active
+                      ? { borderColor: meta.color, background: tint(meta.color, 12), color: meta.color }
+                      : { borderColor: 'var(--border)', background: 'var(--bg3)', color: 'var(--text2)' }}
+                  >
+                    <i className={`ti ${meta.icon}`} aria-hidden /> {c ? categoryLabel(c) : 'All'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Hidden-by-source notice */}
+          {hidden > 0 && !loading && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-[10px] text-[12px] text-text2 border-b border-border bg-bg2">
+              <i className="ti ti-eye-off text-text3" aria-hidden />
+              {hidden} {hidden === 1 ? 'article is' : 'articles are'} hidden because {hidden === 1 ? 'its source is' : 'their sources are'} paused or removed.
+              <Link href="/sources" className="text-accent hover:underline">Manage sources</Link>
+            </div>
+          )}
+
+          {/* States */}
+          {loading && <div>{Array.from({ length: 6 }, (_, i) => <SkeletonRow key={i} />)}</div>}
+
+          {!loading && error && (
+            <div className="m-4 flex flex-wrap items-center gap-3 text-[13px] p-[12px] rounded-[8px]"
+              style={{ background: 'rgba(255,69,96,.1)', border: '1px solid rgba(255,69,96,.3)', color: 'var(--red)' }}>
+              <i className="ti ti-alert-circle" aria-hidden /> <span className="flex-1">{error}</span>
+              <button onClick={() => load({ reset: true, page: 1 })} className="px-3 py-[5px] rounded-btn border border-current text-[12px]">
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!loading && !error && items.length === 0 && (
+            filtered ? (
+              <div className="px-4 py-10 text-center">
+                <i className="ti ti-filter-off text-[26px] text-text3" aria-hidden />
+                <p className="text-[14px] text-text mt-2">No articles match these filters.</p>
+                <button onClick={() => { setCategory(''); setStatus(''); }} className="mt-3 text-[13px] text-accent hover:underline">
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <div className="px-4 py-10 text-center max-w-[460px] mx-auto">
+                <i className="ti ti-rss text-[28px] text-accent" aria-hidden />
+                <p className="text-[15px] text-text font-[600] mt-2">Your feed is empty for now</p>
+                <p className="text-[13px] text-text2 mt-2 leading-[1.6]">
+                  NewsFlow checks your sources every 5 minutes and new articles appear here automatically.
+                  Make sure you have at least one active source and that the Workers service is running.
+                </p>
+                <Link href="/sources" className="inline-flex items-center gap-[6px] mt-4 px-[14px] py-[8px] rounded-btn text-[13px] font-[600] text-black bg-accent">
+                  <i className="ti ti-broadcast" aria-hidden /> Manage feed sources
+                </Link>
+              </div>
+            )
+          )}
+
+          {/* Rows */}
+          {!loading && items.length > 0 && (
+            <ul className="divide-y divide-border">
+              {items.map((item) => {
+                const isDraft = item.status?.toLowerCase() === 'draft';
+                const isBusy = posting.has(item.id);
+                return (
+                  <li key={item.id} className="group relative flex gap-3 px-4 py-3 hover:bg-white/[0.025] focus-within:bg-white/[0.025] transition-colors">
+                    <CategoryIcon category={item.category} thumbnailUrl={item.thumbnailUrl} hasVideo={!!item.videoUrl} />
+
+                    <div className="flex-1 min-w-0">
+                      <Link
+                        href={`/feed/${item.id}`}
+                        className="block text-[14px] font-[500] leading-[1.4] text-text line-clamp-2 outline-none focus-visible:ring-2 focus-visible:ring-accent after:absolute after:inset-0 after:content-[''] focus-visible:underline"
+                      >
+                        {item.title}
+                      </Link>
+                      <div className="flex items-center gap-[6px] mt-[4px] text-[12px] text-text3 flex-wrap">
+                        <span className="text-text2">{item.sourceName ?? 'Manual'}</span>
+                        <span aria-hidden>·</span>
+                        <time dateTime={item.updatedAt} title={new Date(item.updatedAt).toLocaleString()}>{relativeTime(item.updatedAt)}</time>
+                        <span aria-hidden>·</span>
+                        <span>{categoryLabel(item.category)}</span>
+                        <StatusBadge status={item.status} />
+                        {item.videoUrl && (
+                          <span className="flex items-center gap-[3px] text-accent2"><i className="ti ti-player-play" aria-hidden /> video</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Row actions: always visible on touch screens, on hover/focus on desktop */}
+                    <div className="relative z-10 flex items-start gap-[6px] flex-shrink-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
+                      {isDraft && confirming !== item.id && (
+                        <>
+                          <Link
+                            href={`/writeup?id=${item.id}`}
+                            aria-label={`Edit "${item.title}"`}
+                            className="flex items-center gap-[4px] text-[12px] px-[9px] py-[6px] rounded-btn bg-bg2 text-text2 hover:text-text border border-border"
+                          >
+                            <i className="ti ti-pencil" aria-hidden /><span className="hidden md:inline">Edit</span>
+                          </Link>
+                          <button
+                            onClick={() => setConfirming(item.id)}
+                            disabled={isBusy}
+                            aria-label={`Post "${item.title}"`}
+                            className="flex items-center gap-[4px] text-[12px] px-[9px] py-[6px] rounded-btn disabled:opacity-50"
+                            style={{ background: 'rgba(0,229,160,.12)', color: 'var(--accent)', border: '1px solid rgba(0,229,160,.3)' }}
+                          >
+                            <i className={`ti ${isBusy ? 'ti-loader-2 animate-spin' : 'ti-send'}`} aria-hidden />
+                            <span className="hidden md:inline">{isBusy ? 'Posting…' : 'Post'}</span>
+                          </button>
+                        </>
+                      )}
+                      {confirming === item.id && (
+                        <div className="flex items-center gap-[6px] text-[12px]">
+                          <span className="text-text2 hidden md:inline">Post now?</span>
+                          <button onClick={() => postDraft(item.id)} className="px-[9px] py-[6px] rounded-btn bg-accent text-black font-[600]">Post</button>
+                          <button onClick={() => setConfirming(null)} className="px-[9px] py-[6px] rounded-btn border border-border text-text2">Cancel</button>
+                        </div>
+                      )}
+                      {item.videoUrl && (
+                        <a href={item.videoUrl} target="_blank" rel="noopener noreferrer"
+                          aria-label="Watch video"
+                          className="flex items-center gap-[4px] text-[12px] px-[9px] py-[6px] rounded-btn"
+                          style={{ background: 'rgba(0,136,255,.1)', color: 'var(--accent2)', border: '1px solid rgba(0,136,255,.25)' }}>
+                          <i className="ti ti-player-play" aria-hidden />
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {!loading && hasMore && (
+            <div className="p-4 border-t border-border flex justify-center">
+              <button
+                onClick={() => load({ reset: false, page: page + 1 })}
+                disabled={loadingMore}
+                className="flex items-center gap-[6px] px-[16px] py-[8px] rounded-btn border border-border text-text2 hover:text-text text-[13px] font-[500] disabled:opacity-50"
+              >
+                {loadingMore
+                  ? <><i className="ti ti-loader-2 animate-spin" aria-hidden /> Loading…</>
+                  : <>Load more <span className="text-text3">({total - items.length} left)</span></>}
+              </button>
+            </div>
+          )}
+        </Panel>
       </div>
     </>
   );

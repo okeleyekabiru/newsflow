@@ -90,7 +90,7 @@ export default function AccountsPage() {
 
       <Topbar title="Connected accounts" />
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
         <Panel title="Social accounts" icon="ti-users">
           {loading && <div className="text-text3 text-[12px] font-mono py-2">Loading accounts…</div>}
           {error && (
@@ -115,7 +115,7 @@ export default function AccountsPage() {
                   </div>
                   <div className="flex-1">
                     <div className="text-[13px] font-[500]">{a.handle}</div>
-                    <div className="flex items-center gap-[10px] mt-[3px] text-[10px] text-text3 font-mono">
+                    <div className="flex items-center gap-[10px] mt-[3px] text-[11px] text-text3 font-mono">
                       <span>{a.followers} followers</span>
                       <span>{a.posts} posts</span>
                       <span className="text-accent">{a.estimatedRevenue}</span>
@@ -161,7 +161,7 @@ export default function AccountsPage() {
 
         {/* Platform connect buttons */}
         <Panel title="Connect a platform" icon="ti-plug">
-          <div className="grid grid-cols-4 gap-[10px]">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-[10px] shrink-0">
             {CONNECT_PLATFORMS.map((platform) => {
               const meta = PLATFORM_META[platform];
               const isConnected = accounts.some((a) => a.platform === platform && a.active);
@@ -186,8 +186,8 @@ export default function AccountsPage() {
               );
             })}
           </div>
-          <p className="text-[10px] text-text3 mt-[10px] font-mono">
-            You will be redirected to the platform to authorise NewsFlow. Make sure credentials are configured in Settings → Platforms.
+          <p className="text-[11px] text-text3 mt-[10px] font-mono">
+            You will be redirected to the platform to authorise NewsFlow. If connecting fails, the platform’s app credentials (client ID and secret) are probably missing from the API configuration — ask whoever runs your NewsFlow server to add them.
           </p>
         </Panel>
       </div>

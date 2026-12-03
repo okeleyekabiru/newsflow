@@ -204,13 +204,13 @@ function WriteupContent() {
       <Topbar title={loadedArticle ? 'Edit article' : 'Write-up studio'}>
         <button
           onClick={() => showToast('AI assist chat coming soon.')}
-          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[10px]">
+          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[11px]">
           <i className="ti ti-sparkles text-purple" /> AI assist
         </button>
         <button
           onClick={saveDraft}
           disabled={saving || loadingArticle}
-          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[10px] disabled:opacity-50">
+          className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[11px] disabled:opacity-50">
           <i className="ti ti-device-floppy" /> {saving ? 'Saving…' : 'Save draft'}
         </button>
         <button
@@ -222,10 +222,10 @@ function WriteupContent() {
         </button>
       </Topbar>
 
-      <div className="flex-1 overflow-hidden flex gap-0">
+      <div className="flex-1 overflow-y-auto lg:overflow-hidden flex flex-col lg:flex-row gap-0">
         {/* Editor */}
-        <div className="flex-1 flex flex-col overflow-hidden" style={{ borderRight: '1px solid var(--border)' }}>
-          <div className="flex items-center gap-[4px] px-4 py-[8px] flex-shrink-0"
+        <div className="flex-1 flex flex-col min-h-[60vh] lg:min-h-0 lg:overflow-hidden border-b lg:border-b-0 lg:border-r border-border">
+          <div className="flex items-center gap-[4px] px-4 py-[8px] flex-shrink-0 overflow-x-auto"
             style={{ borderBottom: '1px solid var(--border)', background: 'var(--bg2)' }}>
             {['B', 'I', 'H1', 'H2', '"', '—'].map((t) => (
               <button key={t}
@@ -244,13 +244,30 @@ function WriteupContent() {
               </button>
             ))}
             <div className="w-[1px] h-[16px] bg-border mx-[4px]" />
-            {['ti-list', 'ti-list-numbers', 'ti-link', 'ti-photo'].map((ic) => (
-              <button key={ic} className="p-[5px] rounded-[5px] text-text3 hover:text-text hover:bg-white/5">
-                <i className={`ti ${ic} text-[13px]`} />
+            {([
+              { ic: 'ti-list',         label: 'Bulleted list', insert: (sel: string) => `- ${sel || 'Item'}` },
+              { ic: 'ti-list-numbers', label: 'Numbered list', insert: (sel: string) => `1. ${sel || 'Item'}` },
+              { ic: 'ti-link',         label: 'Link',          insert: (sel: string) => `[${sel || 'link text'}](https://)` },
+              { ic: 'ti-photo',        label: 'Image',         insert: (sel: string) => `![${sel || 'description'}](https://)` },
+            ]).map(({ ic, label, insert }) => (
+              <button
+                key={ic}
+                type="button"
+                aria-label={label}
+                title={label}
+                onClick={() => {
+                  const ta = document.querySelector('textarea');
+                  if (!ta) return;
+                  const { selectionStart: s, selectionEnd: e, value: v } = ta;
+                  setContent(v.slice(0, s) + insert(v.slice(s, e)) + v.slice(e));
+                }}
+                className="p-[6px] rounded-[5px] text-text3 hover:text-text hover:bg-white/5"
+              >
+                <i className={`ti ${ic} text-[14px]`} aria-hidden />
               </button>
             ))}
             <div className="flex-1" />
-            <span className="font-mono text-[10px] text-text3">{wordCount} words</span>
+            <span className="font-mono text-[11px] text-text3">{wordCount} words</span>
           </div>
 
           {loadingArticle ? (
@@ -259,7 +276,7 @@ function WriteupContent() {
             </div>
           ) : (
             <textarea
-              className="flex-1 p-6 font-mono text-[13px] text-text2 leading-[1.8] resize-none outline-none border-none"
+              className="flex-1 p-6 font-mono text-[13px] text-text2 leading-[1.8] resize-none outline-none focus-visible:ring-2 focus-visible:ring-accent border-none"
               style={{ background: 'var(--bg)', caretColor: 'var(--accent)' }}
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -269,25 +286,25 @@ function WriteupContent() {
         </div>
 
         {/* Right panel */}
-        <div className="w-[280px] flex flex-col flex-shrink-0 overflow-y-auto">
+        <div className="w-full lg:w-[280px] flex flex-col flex-shrink-0 lg:overflow-y-auto">
           {/* Article metadata (when editing an existing article) */}
           {loadedArticle && (
             <div className="p-[14px]" style={{ borderBottom: '1px solid var(--border)' }}>
               <div className="text-[11px] font-[600] mb-[8px]">Article info</div>
               <div className="flex flex-col gap-[4px]">
                 {loadedArticle.sourceName && (
-                  <div className="flex items-center gap-[6px] text-[10px]">
+                  <div className="flex items-center gap-[6px] text-[11px]">
                     <i className="ti ti-rss text-text3 text-[11px]" />
                     <span className="text-text3">Source:</span>
                     <span className="text-text2 truncate">{loadedArticle.sourceName}</span>
                   </div>
                 )}
-                <div className="flex items-center gap-[6px] text-[10px]">
+                <div className="flex items-center gap-[6px] text-[11px]">
                   <i className="ti ti-tag text-text3 text-[11px]" />
                   <span className="text-text3">Category:</span>
                   <span className="text-text2">{loadedArticle.category}</span>
                 </div>
-                <div className="flex items-center gap-[6px] text-[10px]">
+                <div className="flex items-center gap-[6px] text-[11px]">
                   <i className="ti ti-circle-dot text-text3 text-[11px]" />
                   <span className="text-text3">Status:</span>
                   <span className="text-text2 capitalize">{loadedArticle.status?.toLowerCase()}</span>
@@ -297,7 +314,7 @@ function WriteupContent() {
                     href={loadedArticle.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-[6px] text-[10px] text-accent hover:underline mt-[2px]"
+                    className="flex items-center gap-[6px] text-[11px] text-accent hover:underline mt-[2px]"
                   >
                     <i className="ti ti-external-link text-[11px]" />
                     View original source

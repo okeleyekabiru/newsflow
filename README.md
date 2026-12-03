@@ -67,6 +67,14 @@ cp src/NewsFlow.API/appsettings.json src/NewsFlow.API/appsettings.Development.js
 docker compose up postgres redis -d
 ```
 
+If a local PostgreSQL service already uses port 5432, publish the container on another port
+and point the API at it:
+
+```bash
+POSTGRES_PORT=5433 docker compose up postgres redis -d
+# then set ConnectionStrings__PostgreSQL="Host=localhost;Port=5433;Database=newsflow;Username=postgres;Password=yourpassword"
+```
+
 ### 3. Run migrations
 ```bash
 cd src/NewsFlow.API
@@ -75,7 +83,8 @@ dotnet ef database update
 
 ### 4. Start the API
 ```bash
-dotnet run --project src/NewsFlow.API
+dotnet run --project src/NewsFlow.API --urls http://localhost:5000
+# (without --urls the launch profile uses port 52232, which the frontend proxy does not expect)
 # API available at http://localhost:5000
 # Swagger at http://localhost:5000/swagger
 ```
@@ -88,10 +97,14 @@ dotnet run --project src/NewsFlow.Workers
 ### 6. Start frontend
 ```bash
 cd apps/web
+cp .env.local.example .env.local   # sets INTERNAL_API_URL=http://127.0.0.1:5000
 npm install
 npm run dev
 # Frontend at http://localhost:3000
 ```
+
+The feed only fills up while the Workers service (step 5) is running: it checks every active
+source every 5 minutes.
 
 ## Environment Variables
 

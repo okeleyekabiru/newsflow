@@ -1,16 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import Badge from '@/components/ui/Badge';
+import ArticleBody from '@/components/ArticleBody';
 import { api, type Flag, type FlagDetail } from '@/lib/api';
+import { relativeTime, categoryLabel, isFeedUrl } from '@/lib/format';
 
-function relativeTime(iso: string) {
-  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m ago`;
-  if (m < 1440) return `${Math.floor(m / 60)}h ago`;
-  return `${Math.floor(m / 1440)}d ago`;
+function sevVariant(score: number): 'sev-high' | 'sev-mid' | 'sev-low' {
+  return score >= 8 ? 'sev-high' : score >= 4 ? 'sev-mid' : 'sev-low';
 }
 
 function DetailDrawer({
@@ -24,28 +22,45 @@ function DetailDrawer({
 }) {
   const [detail, setDetail] = useState<FlagDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [acting, setActing] = useState<string | null>(null);
+  const [actError, setActError] = useState('');
 
-  useEffect(() => {
+  const load = useCallback(() => {
     setLoading(true);
     setDetail(null);
+    setLoadError('');
     api.getFlag(flagId)
       .then(setDetail)
-      .catch(() => {})
+      .catch((e: Error) => setLoadError(e.message || 'Could not load this article.'))
       .finally(() => setLoading(false));
   }, [flagId]);
 
+  useEffect(() => { load(); }, [load]);
+
+  // Close on Escape.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   async function act(action: 'approve' | 'reject' | 'escalate') {
     setActing(action);
+    setActError('');
     try {
       await onAction(flagId, action);
       onClose();
+    } catch (e) {
+      // Keep the drawer open so the reviewer can retry.
+      setActError(e instanceof Error ? e.message : 'Action failed');
     } finally {
       setActing(null);
     }
   }
 
-  const busy = acting !== null;
+  // Actions stay disabled until the article has loaded, so nothing is approved unseen.
+  const busy = acting !== null || !detail;
 
   return (
     <div
@@ -54,9 +69,12 @@ function DetailDrawer({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="review-drawer-title"
         className="h-full flex flex-col overflow-hidden"
         style={{
-          width: 'min(680px, 90vw)',
+          width: 'min(680px, 100vw)',
           background: 'var(--bg2)',
           borderLeft: '1px solid var(--border)',
         }}
@@ -67,19 +85,34 @@ function DetailDrawer({
           className="flex items-center justify-between flex-shrink-0 px-[18px] py-[12px]"
           style={{ borderBottom: '1px solid var(--border)' }}
         >
-          <div className="text-[12px] font-[600] text-text">Article detail</div>
+          <div id="review-drawer-title" className="text-[13px] font-[600] text-text">Review article</div>
           <button
             onClick={onClose}
-            className="w-[24px] h-[24px] flex items-center justify-center rounded-[5px] text-text3 hover:text-text hover:bg-white/5 text-[16px]"
+            aria-label="Close"
+            autoFocus
+            className="w-[32px] h-[32px] flex items-center justify-center rounded-[6px] text-text3 hover:text-text hover:bg-white/5 text-[16px]"
           >
-            <i className="ti ti-x" />
+            <i className="ti ti-x" aria-hidden />
           </button>
         </div>
 
         {/* Drawer body */}
         <div className="flex-1 overflow-y-auto p-[18px] flex flex-col gap-[14px]">
           {loading && (
-            <div className="text-text3 text-[12px] font-mono py-4">Loading…</div>
+            <div className="flex flex-col gap-3 animate-pulse" aria-label="Loading">
+              <div className="h-[16px] w-3/4 rounded bg-bg3" />
+              <div className="h-[50px] rounded bg-bg3" />
+              <div className="h-[200px] rounded bg-bg3" />
+            </div>
+          )}
+
+          {!loading && loadError && (
+            <div className="flex flex-wrap items-center gap-3 text-[13px] p-[12px] rounded-[8px]"
+              style={{ background: 'rgba(255,69,96,.1)', border: '1px solid rgba(255,69,96,.3)', color: 'var(--red)' }}>
+              <i className="ti ti-alert-circle" aria-hidden />
+              <span className="flex-1">Couldn&apos;t load this article: {loadError}</span>
+              <button onClick={load} className="px-3 py-[5px] rounded-btn border border-current text-[12px]">Retry</button>
+            </div>
           )}
 
           {!loading && detail && (
@@ -87,15 +120,15 @@ function DetailDrawer({
               {/* Title + severity */}
               <div className="flex items-start gap-[10px]">
                 <div className="flex-1">
-                  <div className="text-[14px] font-[600] text-text leading-[1.4] mb-[4px]">
+                  <div className="text-[16px] font-[600] text-text leading-[1.4] mb-[4px]">
                     {detail.articleTitle}
                   </div>
-                  <div className="text-[10px] font-mono text-text3">
-                    {detail.sourceName} · {detail.category}
+                  <div className="text-[12px] text-text3">
+                    {detail.sourceName} · {categoryLabel(detail.category)}
                   </div>
                 </div>
-                <Badge variant={detail.severityScore >= 8 ? 'sev-high' : 'sev-mid'}>
-                  Sev {detail.severityScore}/10
+                <Badge variant={sevVariant(detail.severityScore)}>
+                  Severity {detail.severityScore}/10
                 </Badge>
               </div>
 
@@ -104,7 +137,7 @@ function DetailDrawer({
                 className="text-[11px] text-text2 p-[10px] rounded-[7px]"
                 style={{ background: 'var(--bg3)', border: '1px solid var(--border)' }}
               >
-                <div className="text-[10px] font-mono text-text3 mb-[4px] uppercase tracking-wider">
+                <div className="text-[11px] font-mono text-text3 mb-[4px] uppercase tracking-wider">
                   Flag reason
                 </div>
                 <i className="ti ti-info-circle text-text3 mr-[5px]" />
@@ -114,14 +147,14 @@ function DetailDrawer({
               {/* Trigger keywords */}
               {detail.triggerKeywords?.length > 0 && (
                 <div>
-                  <div className="text-[10px] font-mono text-text3 mb-[6px] uppercase tracking-wider">
+                  <div className="text-[11px] font-mono text-text3 mb-[6px] uppercase tracking-wider">
                     Trigger keywords
                   </div>
                   <div className="flex flex-wrap gap-[4px]">
                     {detail.triggerKeywords.map((kw) => (
                       <span
                         key={kw}
-                        className="text-[9px] font-mono px-[6px] py-[2px] rounded-[4px]"
+                        className="text-[10px] font-mono px-[6px] py-[2px] rounded-[4px]"
                         style={{
                           background: 'rgba(255,183,0,.1)',
                           color: 'var(--yellow)',
@@ -137,28 +170,28 @@ function DetailDrawer({
 
               {/* Article content */}
               <div>
-                <div className="text-[10px] font-mono text-text3 mb-[6px] uppercase tracking-wider">
+                <div className="text-[11px] font-mono text-text3 mb-[6px] uppercase tracking-wider">
                   Article content
                 </div>
                 <div
-                  className="text-[12px] text-text2 leading-[1.8] p-[14px] rounded-[7px] font-mono whitespace-pre-wrap"
+                  className="p-[16px] rounded-[7px]"
                   style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}
                 >
-                  {detail.contentMd}
+                  <ArticleBody content={detail.contentMd} />
                 </div>
               </div>
 
               {/* Audit log */}
               {detail.auditLogs?.length > 0 && (
                 <div>
-                  <div className="text-[10px] font-mono text-text3 mb-[6px] uppercase tracking-wider">
+                  <div className="text-[11px] font-mono text-text3 mb-[6px] uppercase tracking-wider">
                     Audit log
                   </div>
                   <div className="flex flex-col gap-[4px]">
                     {detail.auditLogs.map((log, i) => (
                       <div
                         key={i}
-                        className="text-[10px] font-mono text-text3 px-[10px] py-[6px] rounded-[5px]"
+                        className="text-[11px] font-mono text-text3 px-[10px] py-[6px] rounded-[5px]"
                         style={{ background: 'var(--bg3)', border: '1px solid var(--border)' }}
                       >
                         <span className="text-text2 font-[500]">{log.action}</span>
@@ -173,15 +206,22 @@ function DetailDrawer({
           )}
         </div>
 
+        {actError && (
+          <div role="alert" className="flex-shrink-0 px-[18px] py-[8px] text-[12px]"
+            style={{ background: 'rgba(255,69,96,.1)', color: 'var(--red)', borderTop: '1px solid rgba(255,69,96,.3)' }}>
+            <i className="ti ti-alert-circle mr-[6px]" aria-hidden />{actError}
+          </div>
+        )}
+
         {/* Drawer actions */}
         <div
-          className="flex-shrink-0 flex gap-[6px] px-[18px] py-[12px]"
+          className="flex-shrink-0 flex flex-wrap gap-[6px] px-[18px] py-[12px]"
           style={{ borderTop: '1px solid var(--border)', background: 'var(--bg3)' }}
         >
           <button
             onClick={() => act('approve')}
             disabled={busy}
-            className="text-[10px] px-[12px] py-[6px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50"
+            className="text-[11px] px-[12px] py-[6px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50"
             style={{
               background: 'rgba(0,229,160,.15)',
               color: 'var(--accent)',
@@ -194,7 +234,7 @@ function DetailDrawer({
           <button
             onClick={() => act('reject')}
             disabled={busy}
-            className="text-[10px] px-[12px] py-[6px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50"
+            className="text-[11px] px-[12px] py-[6px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50"
             style={{
               background: 'rgba(255,69,96,.1)',
               color: 'var(--red)',
@@ -207,7 +247,7 @@ function DetailDrawer({
           <button
             onClick={() => act('escalate')}
             disabled={busy}
-            className="text-[10px] px-[12px] py-[6px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50"
+            className="text-[11px] px-[12px] py-[6px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50"
             style={{
               background: 'var(--bg2)',
               color: 'var(--text2)',
@@ -220,7 +260,7 @@ function DetailDrawer({
           <button
             onClick={onClose}
             disabled={busy}
-            className="ml-auto text-[10px] px-[10px] py-[6px] rounded-[6px] text-text3 cursor-pointer disabled:opacity-50"
+            className="ml-auto text-[11px] px-[10px] py-[6px] rounded-[6px] text-text3 cursor-pointer disabled:opacity-50"
           >
             Close
           </button>
@@ -235,7 +275,9 @@ export default function ReviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [acting, setActing] = useState<string | null>(null);
+  const [actionError, setActionError] = useState('');
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
+  const closeDrawer = useCallback(() => setOpenDetailId(null), []);
 
   useEffect(() => {
     api.getFlags()
@@ -246,16 +288,22 @@ export default function ReviewPage() {
 
   async function act(id: string, action: 'approve' | 'reject' | 'escalate') {
     setActing(id);
+    setActionError('');
     try {
       if (action === 'approve') await api.approveFlag(id);
       else if (action === 'reject') await api.rejectFlag(id);
       else await api.escalateFlag(id);
       setQueue((q) => q.filter((f) => f.id !== id));
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Action failed');
+      setActionError(`Couldn't ${action} that item: ${e instanceof Error ? e.message : 'unknown error'}`);
+      throw e; // keeps the drawer open so the reviewer can retry
     } finally {
       setActing(null);
     }
+  }
+
+  function actFromList(id: string, action: 'approve' | 'reject' | 'escalate') {
+    act(id, action).catch(() => {});
   }
 
   return (
@@ -263,29 +311,36 @@ export default function ReviewPage() {
       {openDetailId && (
         <DetailDrawer
           flagId={openDetailId}
-          onClose={() => setOpenDetailId(null)}
+          onClose={closeDrawer}
           onAction={act}
         />
       )}
 
       <Topbar title="Review queue">
-        <span className="font-mono text-[10px] text-yellow bg-[rgba(255,183,0,0.10)] border border-[rgba(255,183,0,0.3)] px-[8px] py-[3px] rounded-[20px]">
+        <span className="font-mono text-[11px] text-yellow bg-[rgba(255,183,0,0.10)] border border-[rgba(255,183,0,0.3)] px-[8px] py-[3px] rounded-[20px]">
           {queue.length} pending
         </span>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[10px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[10px]">
         <div
-          className="flex gap-[10px] items-start p-[12px_14px] rounded-[9px]"
+          className="flex gap-[10px] items-start p-[12px_14px] rounded-[9px] shrink-0"
           style={{ background: 'rgba(255,183,0,.06)', border: '1px solid rgba(255,183,0,.2)' }}
         >
-          <i className="ti ti-alert-triangle text-yellow text-[15px] flex-shrink-0 mt-[1px]" />
-          <div className="text-[11px] text-text2">
-            <strong className="text-text">Conflict &amp; Geopolitics policy</strong> — articles in this
-            category require manual approval before auto-posting. Assess severity, verify sources, and
-            approve or reject.
+          <i className="ti ti-alert-triangle text-yellow text-[15px] flex-shrink-0 mt-[1px]" aria-hidden />
+          <div className="text-[12px] text-text2">
+            <strong className="text-text">Manual review</strong> — these articles matched your content rules
+            and won&apos;t auto-post. Check the severity and source, then approve, reject or escalate.
           </div>
         </div>
+
+        {actionError && (
+          <div role="alert" className="flex items-center gap-3 text-[13px] p-[10px] rounded-[8px] shrink-0"
+            style={{ background: 'rgba(255,69,96,.1)', border: '1px solid rgba(255,69,96,.3)', color: 'var(--red)' }}>
+            <i className="ti ti-alert-circle" aria-hidden /> <span className="flex-1">{actionError}</span>
+            <button onClick={() => setActionError('')} aria-label="Dismiss" className="text-[14px]"><i className="ti ti-x" aria-hidden /></button>
+          </div>
+        )}
 
         {loading && (
           <div className="text-text3 text-[12px] font-mono py-4">Loading queue…</div>
@@ -305,25 +360,24 @@ export default function ReviewPage() {
         )}
 
         {queue.map((item) => {
-          const sevVariant = item.severity >= 8 ? 'sev-high' : 'sev-mid';
           const busy = acting === item.id;
           return (
             <div
               key={item.id}
-              className="rounded-[9px] p-[12px]"
+              className="rounded-[9px] p-[12px] shrink-0"
               style={{ background: 'var(--bg3)', border: '1px solid var(--border)' }}
             >
               {/* Header row */}
               <div className="flex items-start justify-between gap-[8px] mb-[4px]">
-                <div className="text-[12px] font-[500] text-text leading-[1.4]">{item.title}</div>
-                <Badge variant={sevVariant as 'sev-high' | 'sev-mid'}>
-                  Sev {item.severity}/10
+                <div className="text-[14px] font-[500] text-text leading-[1.4]">{item.title}</div>
+                <Badge variant={sevVariant(item.severity)}>
+                  Severity {item.severity}/10
                 </Badge>
               </div>
 
               {/* Meta row */}
-              <div className="text-[10px] text-text3 font-mono mb-[8px]">
-                {item.source} · {relativeTime(item.time)} · {item.category}
+              <div className="text-[12px] text-text3 mb-[8px]">
+                {item.source} · <time dateTime={item.time}>{relativeTime(item.time)}</time> · {categoryLabel(item.category)}
               </div>
 
               {/* Reason */}
@@ -341,7 +395,7 @@ export default function ReviewPage() {
                   {item.triggerKeywords.map((kw) => (
                     <span
                       key={kw}
-                      className="text-[9px] font-mono px-[6px] py-[2px] rounded-[4px]"
+                      className="text-[10px] font-mono px-[6px] py-[2px] rounded-[4px]"
                       style={{
                         background: 'rgba(255,183,0,.1)',
                         color: 'var(--yellow)',
@@ -358,41 +412,41 @@ export default function ReviewPage() {
               <div className="flex gap-[6px] flex-wrap">
                 <button
                   onClick={() => setOpenDetailId(item.id)}
-                  className="text-[10px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer"
+                  className="text-[11px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer"
                   style={{ background: 'var(--bg2)', color: 'var(--text2)', border: '1px solid var(--border)' }}
                 >
                   <i className="ti ti-eye mr-[4px]" />View full article
                 </button>
                 <button
-                  onClick={() => act(item.id, 'approve')}
+                  onClick={() => actFromList(item.id, 'approve')}
                   disabled={busy}
-                  className="text-[10px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="text-[11px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ background: 'rgba(0,229,160,.15)', color: 'var(--accent)', border: '1px solid rgba(0,229,160,.3)' }}
                 >
                   <i className="ti ti-check mr-[4px]" />{busy ? 'Working…' : 'Approve & post'}
                 </button>
                 <button
-                  onClick={() => act(item.id, 'reject')}
+                  onClick={() => actFromList(item.id, 'reject')}
                   disabled={busy}
-                  className="text-[10px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="text-[11px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ background: 'rgba(255,69,96,.1)', color: 'var(--red)', border: '1px solid rgba(255,69,96,.2)' }}
                 >
                   <i className="ti ti-x mr-[4px]" />Reject
                 </button>
                 <button
-                  onClick={() => act(item.id, 'escalate')}
+                  onClick={() => actFromList(item.id, 'escalate')}
                   disabled={busy}
-                  className="text-[10px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="text-[11px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ background: 'var(--bg2)', color: 'var(--text2)', border: '1px solid var(--border)' }}
                 >
                   <i className="ti ti-arrow-up mr-[4px]" />Escalate
                 </button>
-                {item.sourceUrl && (
+                {item.sourceUrl && !isFeedUrl(item.sourceUrl) && (
                   <a
                     href={item.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[10px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer ml-auto"
+                    className="text-[11px] px-[10px] py-[4px] rounded-[6px] font-[500] cursor-pointer ml-auto"
                     style={{ color: 'var(--text3)' }}
                   >
                     View source →

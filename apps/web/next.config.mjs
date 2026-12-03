@@ -8,7 +8,7 @@ const nextConfig = {
   // without rebuilding the image.  It is NOT prefixed NEXT_PUBLIC_ so it is
   // never exposed to the browser.
   async rewrites() {
-    const backend = process.env.INTERNAL_API_URL ?? 'http://localhost:5000';
+    const backend = process.env.INTERNAL_API_URL ?? 'http://127.0.0.1:5000';
     return [
       { source: '/api/:path*',  destination: `${backend}/api/:path*`  },
       { source: '/hubs/:path*', destination: `${backend}/hubs/:path*` },

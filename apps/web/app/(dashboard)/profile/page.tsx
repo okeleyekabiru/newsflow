@@ -6,7 +6,7 @@ export default function ProfilePage() {
     <>
       <Topbar title="Profile" />
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
         {/* Avatar + name */}
         <div className="flex items-center gap-[16px] p-[20px] rounded-card"
           style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
@@ -20,11 +20,11 @@ export default function ProfilePage() {
             <div className="font-display text-[20px] font-[800]">Kabiru Okeleye</div>
             <div className="text-[12px] text-text2 mt-[2px]">kabiotobiano@gmail.com</div>
             <div className="flex items-center gap-[6px] mt-[6px]">
-              <span className="font-mono text-[10px] text-accent px-[8px] py-[2px] rounded-[20px]"
+              <span className="font-mono text-[11px] text-accent px-[8px] py-[2px] rounded-[20px]"
                 style={{ background: 'rgba(0,229,160,.1)', border: '1px solid rgba(0,229,160,.3)' }}>
                 Pro plan
               </span>
-              <span className="font-mono text-[10px] text-text3">Member since Jan 2025</span>
+              <span className="font-mono text-[11px] text-text3">Member since Jan 2025</span>
             </div>
           </div>
           <div className="ml-auto">
@@ -35,7 +35,7 @@ export default function ProfilePage() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-4 gap-[10px]">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-[10px] shrink-0">
           {[
             { label: 'Articles written', value: '1,204', icon: 'ti-file-text', color: 'var(--accent)' },
             { label: 'Posts published',  value: '4,891', icon: 'ti-send',      color: 'var(--accent2)' },
@@ -50,7 +50,7 @@ export default function ProfilePage() {
               </div>
               <div>
                 <div className="font-display text-[18px] font-[700]">{s.value}</div>
-                <div className="text-[10px] text-text3 font-mono">{s.label}</div>
+                <div className="text-[11px] text-text3 font-mono">{s.label}</div>
               </div>
             </div>
           ))}
@@ -69,7 +69,7 @@ export default function ProfilePage() {
                 <span className="text-[12px] text-text2">{r.label}</span>
                 <div className="flex items-center gap-[8px]">
                   <span className="font-mono text-[11px] text-text">{r.value}</span>
-                  <button className="text-[10px] text-text3 hover:text-text">Edit</button>
+                  <button className="text-[11px] text-text3 hover:text-text">Edit</button>
                 </div>
               </div>
             ))}
@@ -82,7 +82,7 @@ export default function ProfilePage() {
             style={{ background: 'rgba(255,69,96,.06)', border: '1px solid rgba(255,69,96,.2)' }}>
             <div>
               <div className="text-[12px] font-[500]">Delete account</div>
-              <div className="text-[10px] text-text3 font-mono">Permanently delete all data. This cannot be undone.</div>
+              <div className="text-[11px] text-text3 font-mono">Permanently delete all data. This cannot be undone.</div>
             </div>
             <button className="px-[12px] py-[6px] rounded-btn text-[11px] font-[500]"
               style={{ background: 'rgba(255,69,96,.15)', color: 'var(--red)', border: '1px solid rgba(255,69,96,.3)' }}>

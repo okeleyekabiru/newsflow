@@ -13,13 +13,13 @@ export default function MonetizePage() {
   return (
     <>
       <Topbar title="Monetisation">
-        <button className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[10px]">
+        <button className="flex items-center gap-[5px] px-[9px] py-[4px] rounded-btn border border-border text-text2 text-[11px]">
           <i className="ti ti-download" /> Export report
         </button>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
-        <div className="grid grid-cols-4 gap-[10px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-[10px] shrink-0">
           <StatCard label="Total revenue"  value="$847"  subHighlight="+$120" sub="vs last month"   color="var(--accent)" />
           <StatCard label="Projected (month)" value="$937" sub="Based on current trajectory"         color="var(--accent2)" />
           <StatCard label="Revenue / 1K views" value="$0.20" sub="Blended RPM"                      color="var(--yellow)" />
@@ -35,21 +35,21 @@ export default function MonetizePage() {
                 </div>
                 <div className="flex-1">
                   <div className="text-[12px] font-[500]">{e.platform}</div>
-                  <div className="text-[10px] text-text3 font-mono">{e.handle}</div>
+                  <div className="text-[11px] text-text3 font-mono">{e.handle}</div>
                 </div>
                 <div className="text-right">
                   <div className="font-display text-[16px] font-[700] text-accent">{e.current}</div>
-                  <div className="text-[10px] text-text3 font-mono">this month</div>
+                  <div className="text-[11px] text-text3 font-mono">this month</div>
                 </div>
                 <div
-                  className="text-[10px] font-[600] font-mono px-[8px] py-[3px] rounded-[20px] text-accent"
+                  className="text-[11px] font-[600] font-mono px-[8px] py-[3px] rounded-[20px] text-accent"
                   style={{ background: 'rgba(0,229,160,.1)', border: '1px solid rgba(0,229,160,.2)' }}
                 >
                   {e.growth}
                 </div>
                 <div className="text-right">
                   <div className="text-[12px] font-[500]">{e.projected}</div>
-                  <div className="text-[10px] text-text3 font-mono">projected</div>
+                  <div className="text-[11px] text-text3 font-mono">projected</div>
                 </div>
               </div>
             ))}

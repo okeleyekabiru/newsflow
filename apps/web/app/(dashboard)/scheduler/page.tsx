@@ -34,12 +34,12 @@ export default function SchedulerPage() {
         </button>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px] flex flex-col gap-[14px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px] flex flex-col gap-[14px]">
         {/* Today header */}
         <div className="flex items-center gap-[10px]">
           <div className="font-display text-[13px] font-[700]">Today</div>
           <div className="flex-1 h-[1px]" style={{ background: 'var(--border)' }} />
-          <div className="font-mono text-[10px] text-text3">
+          <div className="font-mono text-[11px] text-text3">
             {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
           </div>
         </div>
@@ -54,12 +54,12 @@ export default function SchedulerPage() {
                 </div>
                 <div className="flex-1">
                   <div className="text-[12px] font-[500]">{s.title}</div>
-                  <div className="text-[10px] text-text3 font-mono">{s.handle} · {s.type}</div>
+                  <div className="text-[11px] text-text3 font-mono">{s.handle} · {s.type}</div>
                 </div>
-                <span className={`font-mono text-[9px] px-[8px] py-[3px] rounded-[20px] font-[500] border capitalize ${STATUS_STYLE[s.status]}`}>
+                <span className={`font-mono text-[10px] px-[8px] py-[3px] rounded-[20px] font-[500] border capitalize ${STATUS_STYLE[s.status]}`}>
                   {s.status}
                 </span>
-                <button className="text-text3 hover:text-text transition-colors">
+                <button aria-label="More options" title="More options" className="text-text3 hover:text-text transition-colors">
                   <i className="ti ti-dots-vertical text-[14px]" />
                 </button>
               </div>

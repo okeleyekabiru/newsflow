@@ -1,23 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import Panel from '@/components/ui/Panel';
+import ArticleBody from '@/components/ArticleBody';
 import { api, type Article } from '@/lib/api';
-
-const CAT_COLORS: Record<string, string> = {
-  politics:     'var(--accent2)',
-  finance:      'var(--accent)',
-  technology:   'var(--purple)',
-  sports:       'var(--yellow)',
-  health:       '#22d3ee',
-  entertainment:'var(--text2)',
-  conflictandwar:'var(--red)',
-  terrorism:    'var(--red)',
-  science:      'var(--purple)',
-  general:      'var(--text3)',
-};
+import { categoryLabel, categoryMeta, humanize, isFeedUrl, tint } from '@/lib/format';
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString('en-GB', {
@@ -26,26 +16,8 @@ function formatDate(iso: string) {
   });
 }
 
-function ArticleBody({ content }: { content: string }) {
-  const paragraphs = content.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
-  if (paragraphs.length === 0) return (
-    <p className="text-text3 text-[12px] font-mono italic">No content available.</p>
-  );
-  return (
-    <div className="flex flex-col gap-[14px]">
-      {paragraphs.map((para, i) => {
-        if (/^#{1,3}\s/.test(para)) {
-          const level = para.match(/^(#+)/)?.[1].length ?? 1;
-          const text = para.replace(/^#+\s+/, '');
-          const size = level === 1 ? 'text-[16px]' : level === 2 ? 'text-[14px]' : 'text-[13px]';
-          return <p key={i} className={`font-display font-[700] ${size} text-text`}>{text}</p>;
-        }
-        return (
-          <p key={i} className="text-[13px] text-text2 leading-[1.7]">{para}</p>
-        );
-      })}
-    </div>
-  );
+function hostname(url: string) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
 }
 
 export default function FeedDetailPage() {
@@ -55,136 +27,142 @@ export default function FeedDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
+    setError('');
     api.getArticle(params.id)
       .then(setArticle)
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   }, [params.id]);
 
-  const catColor = article
-    ? (CAT_COLORS[article.category.toLowerCase()] ?? 'var(--text3)')
-    : 'var(--text3)';
+  useEffect(() => { load(); }, [load]);
+
+  function goBack() {
+    // Fall back to the feed when the page was opened directly (no history).
+    if (window.history.length > 1) router.back(); else router.push('/feed');
+  }
+
+  const meta = categoryMeta(article?.category);
+  const published = article?.status?.toLowerCase() === 'published';
+  const articleLink = article?.sourceUrl && !isFeedUrl(article.sourceUrl) ? article.sourceUrl : null;
 
   return (
     <>
-      <Topbar title="Article detail">
+      <Topbar title="Article">
         <button
-          onClick={() => router.back()}
-          className="flex items-center gap-[5px] px-[11px] py-[6px] rounded-btn border border-border text-text2 text-[11px] font-[500]"
+          onClick={goBack}
+          className="flex items-center gap-[5px] px-[11px] py-[6px] rounded-btn border border-border text-text2 hover:text-text text-[12px] font-[500]"
         >
-          <i className="ti ti-arrow-left text-[12px]" /> Back
+          <i className="ti ti-arrow-left text-[12px]" aria-hidden /> Back to feed
         </button>
       </Topbar>
 
-      <div className="flex-1 overflow-y-auto p-[18px_20px]">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-[18px_20px]">
         {loading && (
-          <div className="text-text3 text-[12px] font-mono py-8 text-center">Loading…</div>
+          <div className="max-w-[780px] mx-auto flex flex-col gap-3 animate-pulse" aria-label="Loading article">
+            <div className="h-[140px] rounded-card bg-card" />
+            <div className="h-[220px] rounded-card bg-card" />
+          </div>
         )}
-        {error && (
-          <div className="p-[12px] rounded-[8px] text-[12px]"
+        {!loading && error && (
+          <div className="max-w-[780px] mx-auto flex flex-wrap items-center gap-3 p-[12px] rounded-[8px] text-[13px]"
             style={{ background: 'rgba(255,69,96,.1)', border: '1px solid rgba(255,69,96,.3)', color: 'var(--red)' }}>
-            {error}
+            <i className="ti ti-alert-circle" aria-hidden /> <span className="flex-1">{error}</span>
+            <button onClick={load} className="px-3 py-[5px] rounded-btn border border-current text-[12px]">Retry</button>
           </div>
         )}
 
-        {article && (
-          <div className="max-w-[780px] mx-auto flex flex-col gap-[14px]">
+        {article && !loading && (
+          <article className="max-w-[780px] mx-auto flex flex-col gap-[14px]">
             {/* Header */}
-            <Panel title="">
-              {/* Category chip */}
-              <div className="flex items-center gap-[8px] mb-[12px]">
+            <Panel>
+              {article.thumbnailUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={article.thumbnailUrl} alt="" className="w-full max-h-[320px] object-cover rounded-[8px] mb-4 bg-bg3"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+              )}
+              <div className="flex flex-wrap items-center gap-[8px] mb-[12px]">
                 <span
-                  className="font-mono text-[9px] uppercase tracking-[1.5px] px-[8px] py-[3px] rounded-[10px] font-[600]"
-                  style={{ color: catColor, background: `${catColor}18`, border: `1px solid ${catColor}33` }}
+                  className="flex items-center gap-[5px] text-[11px] font-[600] px-[9px] py-[3px] rounded-[10px]"
+                  style={{ color: meta.color, background: tint(meta.color, 12), border: `1px solid ${tint(meta.color, 30)}` }}
                 >
-                  {article.category}
+                  <i className={`ti ${meta.icon}`} aria-hidden /> {categoryLabel(article.category)}
                 </span>
-                <span className="font-mono text-[9px] text-text3 uppercase tracking-[1px]">{article.template}</span>
+                {article.template && <span className="text-[12px] text-text3">{humanize(article.template)}</span>}
               </div>
 
-              {/* Title */}
-              <h1 className="font-display text-[20px] font-[800] leading-[1.3] mb-[14px]">
+              <h2 className="font-display text-[20px] sm:text-[22px] font-[800] leading-[1.3] mb-[14px]">
                 {article.title}
-              </h1>
+              </h2>
 
-              {/* Meta row */}
-              <div className="flex flex-wrap items-center gap-x-[16px] gap-y-[6px] text-[11px] text-text3 font-mono pt-[12px]"
-                style={{ borderTop: '1px solid var(--border)' }}>
+              <div className="flex flex-wrap items-center gap-x-[16px] gap-y-[6px] text-[12px] text-text3 pt-[12px] border-t border-border">
                 {article.sourceName && (
-                  <span className="flex items-center gap-[5px]">
-                    <i className="ti ti-news text-[12px]" />
-                    {article.sourceName}
+                  <span className="flex items-center gap-[5px] text-text2">
+                    <i className="ti ti-news text-[13px]" aria-hidden /> {article.sourceName}
                   </span>
                 )}
                 <span className="flex items-center gap-[5px]">
-                  <i className="ti ti-clock text-[12px]" />
-                  {formatDate(article.updatedAt)}
+                  <i className="ti ti-clock text-[13px]" aria-hidden />
+                  <time dateTime={article.updatedAt}>{formatDate(article.updatedAt)}</time>
                 </span>
                 <span className="flex items-center gap-[5px]">
-                  <i className="ti ti-file-text text-[12px]" />
-                  {article.wordCount} words
+                  <i className="ti ti-file-text text-[13px]" aria-hidden /> {article.wordCount} words
                 </span>
                 <span
-                  className="flex items-center gap-[5px] px-[7px] py-[2px] rounded-[6px] text-[9px] uppercase tracking-[1px] font-[600]"
-                  style={
-                    article.status?.toLowerCase() === 'published'
-                      ? { background: 'rgba(0,229,160,.12)', color: 'var(--accent)' }
-                      : { background: 'rgba(255,255,255,.06)', color: 'var(--text3)' }
-                  }
+                  className="flex items-center gap-[5px] px-[8px] py-[2px] rounded-[6px] text-[11px] font-[600]"
+                  style={published
+                    ? { background: 'rgba(0,229,160,.12)', color: 'var(--accent)' }
+                    : { background: 'rgba(255,183,0,.10)', color: 'var(--yellow)' }}
                 >
-                  <i className={`ti ${article.status?.toLowerCase() === 'published' ? 'ti-check' : 'ti-pencil'} text-[10px]`} />
-                  {article.status}
+                  <i className={`ti ${published ? 'ti-check' : 'ti-pencil'}`} aria-hidden /> {humanize(article.status)}
                 </span>
               </div>
             </Panel>
 
             {/* Body */}
-            <Panel title="Summary" icon="ti-article">
-              {article.contentMd
-                ? <ArticleBody content={article.contentMd} />
-                : <p className="text-text3 text-[12px] font-mono italic">No summary available.</p>
-              }
+            <Panel title={article.wordCount > 120 ? 'Article' : 'Summary'} icon="ti-article">
+              <ArticleBody content={article.contentMd} empty="No text was captured for this article." />
             </Panel>
 
-            {/* Read full article */}
-            {article.sourceUrl && (
-              <div className="flex items-center gap-[10px] p-[14px] rounded-[10px]"
-                style={{ background: 'rgba(0,136,255,.06)', border: '1px solid rgba(0,136,255,.2)' }}>
-                <i className="ti ti-external-link text-[16px] flex-shrink-0" style={{ color: 'var(--accent2)' }} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[11px] font-[600] text-text mb-[2px]">Read the full article</div>
-                  <div className="text-[10px] text-text3 font-mono truncate">{article.sourceUrl}</div>
-                </div>
-                <a
-                  href={article.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-[5px] px-[12px] py-[6px] rounded-btn text-[11px] font-[600] flex-shrink-0"
-                  style={{ background: 'var(--accent2)', color: '#fff' }}
-                >
-                  Open <i className="ti ti-arrow-up-right text-[11px]" />
-                </a>
-              </div>
+            {/* Original article */}
+            {articleLink ? (
+              <a
+                href={articleLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-[12px] p-[14px] rounded-[10px] hover:brightness-110 transition"
+                style={{ background: 'rgba(0,136,255,.06)', border: '1px solid rgba(0,136,255,.25)' }}
+              >
+                <i className="ti ti-external-link text-[18px] flex-shrink-0 text-accent2" aria-hidden />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[13px] font-[600] text-text">Read the full article</span>
+                  <span className="block text-[12px] text-text3 truncate">{hostname(articleLink)}</span>
+                </span>
+                <i className="ti ti-arrow-up-right text-[16px] text-accent2" aria-hidden />
+              </a>
+            ) : article.sourceName && (
+              <p className="text-[12px] text-text3 px-1">
+                The original link wasn&apos;t saved for this article. Articles fetched from now on keep a link to the source page.
+              </p>
             )}
 
             {/* Actions */}
-            <div className="flex gap-[8px]">
-              <button
-                onClick={() => router.push(`/writeup?id=${article.id}`)}
-                className="flex items-center gap-[6px] px-[14px] py-[8px] rounded-btn text-[12px] font-[600] text-black"
-                style={{ background: 'var(--accent)' }}
+            <div className="flex flex-wrap gap-[8px]">
+              <Link
+                href={`/writeup?id=${article.id}`}
+                className="flex items-center gap-[6px] px-[14px] py-[9px] rounded-btn text-[13px] font-[600] text-black bg-accent"
               >
-                <i className="ti ti-pencil text-[13px]" /> Edit in Studio
-              </button>
-              <button
-                onClick={() => router.back()}
-                className="flex items-center gap-[6px] px-[14px] py-[8px] rounded-btn border border-border text-text2 text-[12px] font-[500]"
+                <i className="ti ti-pencil text-[13px]" aria-hidden /> Edit in Write-up studio
+              </Link>
+              <Link
+                href="/feed"
+                className="flex items-center gap-[6px] px-[14px] py-[9px] rounded-btn border border-border text-text2 hover:text-text text-[13px] font-[500]"
               >
-                <i className="ti ti-arrow-left text-[12px]" /> Back to feed
-              </button>
+                <i className="ti ti-layout-list text-[13px]" aria-hidden /> All articles
+              </Link>
             </div>
-          </div>
+          </article>
         )}
       </div>
     </>

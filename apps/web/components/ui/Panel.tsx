@@ -1,30 +1,36 @@
 import { ReactNode } from 'react';
 
 interface PanelProps {
-  title: string;
+  title?: string;
   icon?: string;   // Tabler icon class e.g. "ti-rss"
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Padding of the body. Use "none" for edge-to-edge lists. */
+  padding?: 'default' | 'none';
 }
 
-export default function Panel({ title, icon, action, children, className }: PanelProps) {
+export default function Panel({ title, icon, action, children, className, padding = 'default' }: PanelProps) {
+  const hasHeader = !!title || !!action;
   return (
-    <div
-      className={`rounded-card overflow-hidden ${className ?? ''}`}
-      style={{ background: 'var(--card)', border: '1px solid var(--border)' }}
+    // shrink-0: panels live inside vertical flex scroll areas. Without it the
+    // panel (which has overflow-hidden) shrinks to the viewport and clips its
+    // own content instead of letting the parent scroll.
+    <section
+      className={`rounded-card overflow-hidden shrink-0 bg-card border border-border ${className ?? ''}`}
     >
-      <div
-        className="flex items-center justify-between px-4 py-3"
-        style={{ borderBottom: '1px solid var(--border)' }}
-      >
-        <div className="flex items-center gap-[7px] text-[12px] font-[600]">
-          {icon && <i className={`ti ${icon} text-accent text-[14px]`} />}
-          {title}
+      {hasHeader && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border">
+          {title ? (
+            <h2 className="flex items-center gap-[7px] text-[13px] font-[600]">
+              {icon && <i className={`ti ${icon} text-accent text-[14px]`} aria-hidden />}
+              {title}
+            </h2>
+          ) : <span />}
+          {action}
         </div>
-        {action}
-      </div>
-      <div className="p-4">{children}</div>
-    </div>
+      )}
+      <div className={padding === 'none' ? '' : 'p-4'}>{children}</div>
+    </section>
   );
 }
