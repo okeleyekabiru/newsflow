@@ -172,7 +172,10 @@ public class IngestWorker : BackgroundService
         var truncated = fallback.Contains("Continue reading", StringComparison.OrdinalIgnoreCase) ||
                         fallback.Contains("Read more", StringComparison.OrdinalIgnoreCase) ||
                         fallback.EndsWith("…", StringComparison.Ordinal);
-        var needText = fallback.Length < 300 || truncated;
+        // Many feeds (The Guardian, Al Jazeera) put only the standfirst or first paragraphs in the
+        // item, a few hundred characters with no truncation marker, so scrape anything shorter
+        // than a typical full article. The page text is kept only when it is longer.
+        var needText = fallback.Length < 2000 || truncated;
 
         if (!needText && !needImage) return (fallback, null);
 
@@ -194,7 +197,15 @@ public class IngestWorker : BackgroundService
             var trash = doc.DocumentNode
                 .SelectNodes("//script|//style|//nav|//header|//footer|//aside|//iframe|//form|//figure|//figcaption|//picture|//noscript|//button" +
                              "|//*[contains(@class,'more-on') or contains(@class,'recommended') or contains(@class,'read-more')" +
-                             " or contains(@class,'screen-reader-text') or contains(@class,'sr-only') or contains(@class,'visually-hidden')]");
+                             " or contains(@class,'screen-reader-text') or contains(@class,'sr-only') or contains(@class,'visually-hidden')" +
+                             // Save/bookmark and share widgets, whose labels are <p>/<span>, not <button>
+                             " or contains(@class,'share') or contains(@class,'reading-list') or contains(@class,'bookmark')" +
+                             // BBC: "Related topics" tags, "More on this story" links, "Get in touch" call-out
+                             " or @data-block='topicList' or @data-block='promoList' or @data-block='uploaderEmbed']" +
+                             // Guardian: "Get our email, free app or podcast" under the standfirst,
+                             // and the "Explore more on these topics" tag list
+                             "|//*[@data-gu-name='standfirst']//ul" +
+                             "|//div[span[normalize-space()='Explore more on these topics']]");
             if (trash is not null)
                 foreach (var node in trash.ToList()) node.Remove();
 

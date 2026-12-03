@@ -86,6 +86,15 @@ const CAPTION_PATTERNS: RegExp[] = [
   /\bAdvertisement\b/g,
 ];
 
+// Whole paragraphs that are page-widget labels, not article text (e.g. Al Jazeera's
+// "Save" / "Share" buttons and "Recommended Stories" list in already-scraped articles).
+const WIDGET_LINES =
+  /^(save|share|share this|bookmark|recommended stories|list of \d+ items|list \d+ of \d+.*|read more|explore more on these topics|get our .{0,80}(email|app|podcast)|sign up (for|to) .{0,80}(newsletter|email)( here)?)$/i;
+
+// Headings that start a page's trailing link section (e.g. BBC's "Related topics" and
+// "More on this story"); the heading and everything after it is dropped.
+const TRAILER_HEADINGS = /^(#{1,3}\s*)?(related topics|more on this story|related stories|more stories)$/i;
+
 /**
  * Turns scraped article text into readable paragraphs:
  * removes photo credits/captions, re-inserts spaces lost between sentences
@@ -96,9 +105,16 @@ export function toParagraphs(raw: string | null | undefined): string[] {
   let text = raw.replace(/\r\n/g, '\n');
   for (const p of CAPTION_PATTERNS) text = text.replace(p, ' ');
   // Space after sentence punctuation glued to the next sentence.
-  text = text.replace(/([a-z0-9%)][.!?]["”’]?)([A-Z“"])/g, '$1 $2');
+  // A straight quote only counts as an opening quote when a capital follows it, so a
+  // closing quote ('commitment."') is not split off as 'commitment. "'.
+  text = text.replace(/([a-z0-9%)][.!?]["”’]?)(“|"(?=[A-Z])|[A-Z])/g, '$1 $2');
 
-  const blocks = text.split(/\n{2,}/).map((b) => b.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  let blocks = text
+    .split(/\n{2,}/)
+    .map((b) => b.replace(/\s+/g, ' ').trim())
+    .filter((b) => b && !WIDGET_LINES.test(b));
+  const trailer = blocks.findIndex((b) => TRAILER_HEADINGS.test(b));
+  if (trailer > 0) blocks = blocks.slice(0, trailer);
 
   const out: string[] = [];
   for (const block of blocks) {
